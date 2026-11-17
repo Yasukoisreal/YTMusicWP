@@ -743,8 +743,17 @@ namespace YTMusicWP
                             var pl = _youtubeUserPlaylists.FirstOrDefault(p => p.PlaylistId == _currentViewingYtPlaylistId);
                             if (pl != null) { pl.TrackCount = localTracks.Count; SaveYouTubePlaylistsCacheAsync(); }
                         }
+                        else
+                        {
+                            var pl = _youtubeUserPlaylists.FirstOrDefault(p => p.PlaylistId == _currentViewingYtPlaylistId);
+                            if (pl != null && pl.TrackCount > 0) { pl.TrackCount--; SaveYouTubePlaylistsCacheAsync(); }
+                        }
                         var ytTracks = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
-                        if (ytTracks != null) ytTracks.Remove(track);
+                        if (ytTracks != null)
+                        {
+                            ytTracks.Remove(track);
+                            PlaylistDetailsSubtitle.Text = ytTracks.Count + " tracks";
+                        }
                         ShowToast(Services.Loc.T("Toast_RemovedFromPlaylist", "Removed from playlist"));
                     }
                     else

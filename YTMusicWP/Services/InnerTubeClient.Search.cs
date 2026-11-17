@@ -659,6 +659,22 @@ namespace YTMusicWP
 
             // SetVideoId (for playlist items)
             string setVideoId = mr["playlistItemData"]?["playlistSetVideoId"]?.ToString() ?? mr["playlistItemData"]?["setVideoId"]?.ToString();
+            if (string.IsNullOrEmpty(setVideoId))
+            {
+                var editActions = mr.SelectTokens("$..playlistEditEndpoint.actions[*]");
+                if (editActions != null)
+                {
+                    foreach (var act in editActions)
+                    {
+                        var svId = act["setVideoId"]?.ToString();
+                        if (!string.IsNullOrEmpty(svId))
+                        {
+                            setVideoId = svId;
+                            break;
+                        }
+                    }
+                }
+            }
 
             // Extract full subtitle string across columns from col 1 onwards
             List<string> subParts = new List<string>();

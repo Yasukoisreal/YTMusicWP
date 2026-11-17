@@ -81,7 +81,7 @@ namespace YTMusicWP
                         }
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
                 return json != null && json["_error"] == null;
             }
             catch (Exception ex)
@@ -110,7 +110,7 @@ namespace YTMusicWP
                         }
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
                 
                 // Extract the setVideoId returned by YouTube
                 if (json != null && json["_error"] == null)
@@ -139,21 +139,30 @@ namespace YTMusicWP
 
             try
             {
+                var actionObj = new JObject
+                {
+                    ["action"] = "ACTION_REMOVE_VIDEO",
+                    ["removedVideoId"] = videoId
+                };
+                if (!string.IsNullOrEmpty(setVideoId))
+                {
+                    actionObj["setVideoId"] = setVideoId;
+                }
+
                 var extra = new JObject
                 {
                     ["playlistId"] = playlistId,
-                    ["actions"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["action"] = "ACTION_REMOVE_VIDEO_BY_SET_VIDEO_ID",
-                            ["removedVideoId"] = videoId,
-                            ["setVideoId"] = setVideoId
-                        }
-                    }
+                    ["actions"] = new JArray { actionObj }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
-                return json != null && json["_error"] == null;
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
+                if (json == null || json["_error"] != null) return false;
+
+                string status = json["status"]?.ToString();
+                if (!string.IsNullOrEmpty(status))
+                {
+                    return status.Equals("STATUS_SUCCEEDED", StringComparison.OrdinalIgnoreCase);
+                }
+                return true;
             }
             catch (Exception ex)
             {
