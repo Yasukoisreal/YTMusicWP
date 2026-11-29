@@ -355,6 +355,22 @@ namespace YTMusicWP.Services.ListenTogether
             stream.Write(messageBytes, 0, messageBytes.Length);
         }
 
+        private const int MaxProtobufFieldBytes = 4 * 1024 * 1024;
+
+        private static int ReadValidatedLength(Stream stream)
+        {
+            ulong rawLen = ReadVarint(stream);
+            if (rawLen > MaxProtobufFieldBytes)
+                throw new InvalidDataException("Protobuf length exceeds limit: " + rawLen);
+            if (stream.CanSeek)
+            {
+                long remaining = stream.Length - stream.Position;
+                if (remaining < 0 || rawLen > (ulong)remaining)
+                    throw new EndOfStreamException("Protobuf length exceeds remaining stream bytes.");
+            }
+            return (int)rawLen;
+        }
+
         public static void SkipField(Stream stream, int wireType)
         {
             switch (wireType)
@@ -366,7 +382,7 @@ namespace YTMusicWP.Services.ListenTogether
                     stream.Seek(8, SeekOrigin.Current);
                     break;
                 case 2: // Length-delimited
-                    long length = (long)ReadVarint(stream);
+                    int length = ReadValidatedLength(stream);
                     stream.Seek(length, SeekOrigin.Current);
                     break;
                 case 5: // 32-bit
@@ -379,7 +395,7 @@ namespace YTMusicWP.Services.ListenTogether
 
         public static string ReadString(Stream stream)
         {
-            int length = (int)ReadVarint(stream);
+            int length = ReadValidatedLength(stream);
             if (length == 0) return "";
             byte[] buffer = new byte[length];
             int read = 0;
@@ -394,7 +410,7 @@ namespace YTMusicWP.Services.ListenTogether
 
         public static byte[] ReadBytes(Stream stream)
         {
-            int length = (int)ReadVarint(stream);
+            int length = ReadValidatedLength(stream);
             if (length == 0) return new byte[0];
             byte[] buffer = new byte[length];
             int read = 0;
@@ -403,6 +419,12 @@ namespace YTMusicWP.Services.ListenTogether
                 int chunk = stream.Read(buffer, read, length - read);
                 if (chunk <= 0) break;
                 read += chunk;
+            }
+            if (read < length)
+            {
+                byte[] trimmed = new byte[read];
+                Buffer.BlockCopy(buffer, 0, trimmed, 0, read);
+                return trimmed;
             }
             return buffer;
         }

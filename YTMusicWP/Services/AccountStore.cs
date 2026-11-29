@@ -3,6 +3,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Storage;
 
@@ -19,10 +20,21 @@ namespace YTMusicWP.Services
         private const string FileName = "yt_accounts.json";
         private const string ActiveKeySetting = "ActiveAccountKey";
 
+        private static readonly object _listLock = new object();
+        private static readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private static List<YouTubeAccount> _accounts = new List<YouTubeAccount>();
         private static bool _loaded;
 
-        public static IReadOnlyList<YouTubeAccount> Accounts { get { return _accounts; } }
+        public static IReadOnlyList<YouTubeAccount> Accounts
+        {
+            get
+            {
+                lock (_listLock)
+                {
+                    return _accounts.ToList();
+                }
+            }
+        }
 
         public static string ActiveKey
         {
@@ -51,51 +63,77 @@ namespace YTMusicWP.Services
             get
             {
                 string key = ActiveKey;
-                return key == null ? null : _accounts.FirstOrDefault(a => a.Key == key);
+                if (key == null) return null;
+                lock (_listLock)
+                {
+                    return _accounts.FirstOrDefault(a => a.Key == key);
+                }
             }
         }
 
         public static async Task LoadAsync()
         {
             if (_loaded) return;
-            _loaded = true;
+            await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var file = await ApplicationData.Current.LocalFolder.GetFileAsync(FileName);
-                string json = await FileIO.ReadTextAsync(file);
-                var list = new List<YouTubeAccount>();
-                foreach (var t in JArray.Parse(json))
+                if (_loaded) return;
+                try
                 {
-                    var o = t as JObject;
-                    if (o == null) continue;
-                    var a = new YouTubeAccount
+                    var file = await ApplicationData.Current.LocalFolder.GetFileAsync(FileName);
+                    string json = await FileIO.ReadTextAsync(file);
+                    var list = new List<YouTubeAccount>();
+                    foreach (var t in JArray.Parse(json))
                     {
-                        Name = (string)o["name"],
-                        Handle = (string)o["handle"],
-                        Email = (string)o["email"],
-                        AvatarUrl = (string)o["avatar"],
-                        AuthUser = (int?)o["authUser"] ?? 0,
-                        PageId = (string)o["pageId"],
-                        GaiaId = (string)o["gaiaId"],
-                        CookieString = (string)o["cookie"],
-                        Sapisid = (string)o["sapisid"]
-                    };
-                    if (!string.IsNullOrEmpty(a.CookieString) && !string.IsNullOrEmpty(a.Sapisid)) list.Add(a);
+                        var o = t as JObject;
+                        if (o == null) continue;
+                        var a = new YouTubeAccount
+                        {
+                            Name = (string)o["name"],
+                            Handle = (string)o["handle"],
+                            Email = (string)o["email"],
+                            AvatarUrl = (string)o["avatar"],
+                            AuthUser = (int?)o["authUser"] ?? 0,
+                            PageId = (string)o["pageId"],
+                            GaiaId = (string)o["gaiaId"],
+                            CookieString = (string)o["cookie"],
+                            Sapisid = (string)o["sapisid"]
+                        };
+                        if (!string.IsNullOrEmpty(a.CookieString) && !string.IsNullOrEmpty(a.Sapisid)) list.Add(a);
+                    }
+                    lock (_listLock)
+                    {
+                        _accounts = list;
+                    }
+                    _loaded = true;
                 }
-                _accounts = list;
+                catch (System.IO.FileNotFoundException)
+                {
+                    _loaded = true;
+                }
+                catch { }
             }
-            catch { }
+            finally
+            {
+                _gate.Release();
+            }
         }
 
         public static async Task SaveAsync()
         {
+            await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(FileName, CreationCollisionOption.ReplaceExisting);
+                List<YouTubeAccount> snapshot;
+                lock (_listLock)
+                {
+                    snapshot = _accounts.ToList();
+                }
+
                 // Built by hand: Newtonsoft's reflection-based serialization of app types throws
                 // TypeAccessException on Windows Phone 8.1
                 var array = new JArray();
-                foreach (var a in _accounts)
+                foreach (var a in snapshot)
                 {
                     array.Add(new JObject
                     {
@@ -110,37 +148,70 @@ namespace YTMusicWP.Services
                         ["sapisid"] = a.Sapisid
                     });
                 }
-                await FileIO.WriteTextAsync(file, array.ToString(Formatting.None));
+                string tmpName = FileName + ".tmp";
+                StorageFile tmpFile = null;
+                try
+                {
+                    tmpFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(tmpName, CreationCollisionOption.ReplaceExisting);
+                    await FileIO.WriteTextAsync(tmpFile, array.ToString(Formatting.None));
+                    await tmpFile.RenameAsync(FileName, NameCollisionOption.ReplaceExisting);
+                }
+                catch
+                {
+                    if (tmpFile != null)
+                    {
+                        try { await tmpFile.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+                    }
+                }
             }
-            catch { }
+            finally
+            {
+                _gate.Release();
+            }
         }
 
         /// <summary>Adds identities, or refreshes the stored copy (name, avatar, cookie) of ones already known.</summary>
         public static void Merge(IEnumerable<YouTubeAccount> accounts)
         {
-            foreach (var a in accounts)
+            if (accounts == null) return;
+            lock (_listLock)
             {
-                int i = _accounts.FindIndex(x => x.Key == a.Key);
-                if (i >= 0) _accounts[i] = a; else _accounts.Add(a);
+                foreach (var a in accounts)
+                {
+                    int i = _accounts.FindIndex(x => x.Key == a.Key);
+                    if (i >= 0) _accounts[i] = a; else _accounts.Add(a);
+                }
             }
         }
 
         public static void Remove(YouTubeAccount account)
         {
-            _accounts.RemoveAll(a => a.Key == account.Key);
+            if (account == null) return;
+            lock (_listLock)
+            {
+                _accounts.RemoveAll(a => a.Key == account.Key);
+            }
             if (ActiveKey == account.Key) ActiveKey = null;
         }
 
         public static async Task ClearAsync()
         {
-            _accounts.Clear();
+            lock (_listLock)
+            {
+                _accounts.Clear();
+            }
             ActiveKey = null;
+            await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
                 var file = await ApplicationData.Current.LocalFolder.GetFileAsync(FileName);
                 await file.DeleteAsync();
             }
             catch { }
+            finally
+            {
+                _gate.Release();
+            }
         }
     }
 }

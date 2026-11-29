@@ -1024,4 +1024,115 @@ Hãy kiểm tra kết nối rồi thử lại.</value>
   <data name="Toast_OlmpRestarting" xml:space="preserve">
     <value>Đang khởi động lại máy chủ OLMP...</value>
   </data>
+  <data name="Lyrics_OffsetMsFormat" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="Comments_Title.Text" xml:space="preserve">
+    <value>Bình luận</value>
+  </data>
+  <data name="Comments_Loading.Text" xml:space="preserve">
+    <value>Đang tải bình luận...</value>
+  </data>
+  <data name="Comments_Error.Text" xml:space="preserve">
+    <value>Không thể tải bình luận.</value>
+  </data>
+  <data name="Comments_Retry.Content" xml:space="preserve">
+    <value>Thử lại</value>
+  </data>
+  <data name="Comments_Empty.Text" xml:space="preserve">
+    <value>Chưa có bình luận nào.</value>
+  </data>
+  <data name="Comments_LoadMore.Text" xml:space="preserve">
+    <value>Tải thêm bình luận</value>
+  </data>
+  <data name="Comments_Pinned.Text" xml:space="preserve">
+    <value>Đã ghim</value>
+  </data>
+  <data name="Comments_Reply.Text" xml:space="preserve">
+    <value>Trả lời</value>
+  </data>
+  <data name="Comments_InputBox.PlaceholderText" xml:space="preserve">
+    <value>Viết bình luận...</value>
+  </data>
+  <data name="Comments_SignInPrompt.Text" xml:space="preserve">
+    <value>Đăng nhập để bình luận hoặc bày tỏ cảm xúc</value>
+  </data>
+  <data name="Comments_SignInButton.Content" xml:space="preserve">
+    <value>Đăng nhập</value>
+  </data>
+  <data name="Comments_Less" xml:space="preserve">
+    <value>Thu gọn</value>
+  </data>
+  <data name="Comments_More" xml:space="preserve">
+    <value>Xem thêm</value>
+  </data>
+  <data name="Comments_UnavailableLocal" xml:space="preserve">
+    <value>Không có bình luận cho tệp nhạc trên máy.</value>
+  </data>
+  <data name="Comments_TurnedOff" xml:space="preserve">
+    <value>Bình luận đã bị tắt cho bài hát này.</value>
+  </data>
+  <data name="Comments_You" xml:space="preserve">
+    <value>Bạn</value>
+  </data>
+  <data name="Comments_JustNow" xml:space="preserve">
+    <value>Vừa xong</value>
+  </data>
+  <data name="Comments_SignInRequired" xml:space="preserve">
+    <value>Vui lòng đăng nhập bằng trình duyệt trong Cài đặt để tương tác.</value>
+  </data>
+  <data name="Comments_ActionFailed" xml:space="preserve">
+    <value>Thao tác thất bại. Vui lòng thử lại.</value>
+  </data>
+  <data name="Comments_ReplyingTo" xml:space="preserve">
+    <value>Đang trả lời {0}</value>
+  </data>
+  <data name="Comments_ReplyPlaceholder" xml:space="preserve">
+    <value>Viết câu trả lời...</value>
+  </data>
+  <data name="Comments_AddPlaceholder" xml:space="preserve">
+    <value>Viết bình luận...</value>
+  </data>
+  <data name="Comments_Posted" xml:space="preserve">
+    <value>Đã đăng bình luận</value>
+  </data>
+  <data name="Toast_OnlyHostSeek" xml:space="preserve">
+    <value>Chỉ chủ phòng mới có thể tua</value>
+  </data>
+  <data name="Settings_SpotifyCanvasTitle.Text" xml:space="preserve">
+    <value>Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyNotConfigured.Text" xml:space="preserve">
+    <value>Chưa cấu hình</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnable.Text" xml:space="preserve">
+    <value>Bật Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnableDesc.Text" xml:space="preserve">
+    <value>Phát video Canvas lặp trực tiếp qua TLS thiết bị</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriority.Text" xml:space="preserve">
+    <value>Ưu tiên Canvas trước</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriorityDesc.Text" xml:space="preserve">
+    <value>Thử Spotify Canvas trước ảnh bìa động Apple Music</value>
+  </data>
+  <data name="Settings_SpotifySpDcLabel.Text" xml:space="preserve">
+    <value>Cookie sp_dc của Spotify</value>
+  </data>
+  <data name="Settings_SpotifySpDcInput.PlaceholderText" xml:space="preserve">
+    <value>Dán giá trị sp_dc từ open.spotify.com...</value>
+  </data>
+  <data name="Settings_SpotifySaveVerify.Text" xml:space="preserve">
+    <value>Lưu &amp; Kiểm tra</value>
+  </data>
+  <data name="Settings_SpotifyClear.Text" xml:space="preserve">
+    <value>Xóa</value>
+  </data>
+  <data name="Settings_SpotifyHint.Text" xml:space="preserve">
+    <value>Lưu ý: WebView trên WP8.1 không hỗ trợ TLS đăng nhập Spotify. Hãy lấy sp_dc từ open.spotify.com trên PC/trình duyệt khác (nên dùng tài khoản Free phụ).</value>
+  </data>
+  <data name="Toast_HostControlsPlayback" xml:space="preserve">
+    <value>Chủ phòng đang điều khiển phát nhạc</value>
+  </data>
 </root>

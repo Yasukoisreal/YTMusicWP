@@ -158,7 +158,10 @@ namespace YTMusicWP.Services
                 HttpResponseMessage resp;
                 if (post)
                 {
-                    resp = await _client.PostAsync(ApiUrl, new FormUrlEncodedContent(parameters)).ConfigureAwait(false);
+                    using (var content = new FormUrlEncodedContent(parameters))
+                    {
+                        resp = await _client.PostAsync(ApiUrl, content).ConfigureAwait(false);
+                    }
                 }
                 else
                 {

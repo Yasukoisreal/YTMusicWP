@@ -18,6 +18,7 @@ namespace YTMusicWP.Services
     public static class TileService
     {
         private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        private static readonly System.Threading.SemaphoreSlim _recommendRunGate = new System.Threading.SemaphoreSlim(1, 1);
 
         public static bool IsLiveTileEnabled
         {
@@ -90,6 +91,7 @@ namespace YTMusicWP.Services
             }
         }
 
+        private static readonly object _recommendLock = new object();
         private static DateTime _lastRecommendationUpdate = DateTime.MinValue;
         private static readonly TimeSpan MinUpdateInterval = TimeSpan.FromSeconds(2);
 
@@ -180,8 +182,8 @@ namespace YTMusicWP.Services
                         string next1Artist = WebUtility.HtmlEncode(next1.ChannelName ?? "YouTube Music");
 
                         // The tile prints the label in two cases; both read the same translated text
-                        string upNextLabel = Loc.T("Tile_UpNext", "Up Next");
-                        string upNextCapsLabel = Loc.T("Tile_UpNextUpper", "UP NEXT");
+                        string upNextLabel = WebUtility.HtmlEncode(Loc.T("Tile_UpNext", "Up Next"));
+                        string upNextCapsLabel = WebUtility.HtmlEncode(Loc.T("Tile_UpNextUpper", "UP NEXT"));
 
                         string xmlUpNext = string.Format(
                             "<tile><visual version=\"2\">" +
@@ -216,9 +218,15 @@ namespace YTMusicWP.Services
             int maxCount = 5,
             bool force = false)
         {
+            // Snapshot UI collections on the caller thread before entering Task.Run to avoid
+            // cross-thread InvalidOperationException ("Collection was modified") during iteration.
+            var homeSnap = homeTracks != null ? homeTracks.ToList() : null;
+            var favSnap = favoriteTracks != null ? favoriteTracks.ToList() : null;
+            var historySnap = historyTracks != null ? historyTracks.ToList() : null;
+
             Task.Run(async () =>
             {
-                await UpdateRecommendationsAsync(homeTracks, favoriteTracks, historyTracks, maxCount, force);
+                await UpdateRecommendationsAsync(homeSnap, favSnap, historySnap, maxCount, force);
             });
         }
 
@@ -234,16 +242,25 @@ namespace YTMusicWP.Services
             int maxCount = 5,
             bool force = false)
         {
+            bool gateEntered = false;
             try
             {
                 if (!IsLiveTileEnabled || LiveTileMode != 0) return;
 
+                gateEntered = force
+                    ? await _recommendRunGate.WaitAsync(15000).ConfigureAwait(false)
+                    : await _recommendRunGate.WaitAsync(0).ConfigureAwait(false);
+                if (!gateEntered) return;
+
                 // Throttling: Prevent updating too fast unless forced by user setting change
-                if (!force && (DateTime.UtcNow - _lastRecommendationUpdate) < MinUpdateInterval)
+                lock (_recommendLock)
                 {
-                    return;
+                    if (!force && (DateTime.UtcNow - _lastRecommendationUpdate) < MinUpdateInterval)
+                    {
+                        return;
+                    }
+                    _lastRecommendationUpdate = DateTime.UtcNow;
                 }
-                _lastRecommendationUpdate = DateTime.UtcNow;
 
                 // 1. Build a diverse list of valid unique tracks
                 var pool = new List<TileItem>();
@@ -279,9 +296,11 @@ namespace YTMusicWP.Services
                 if (pool.Count == 0) return;
 
                 // Extract formatted thumbnail URLs for mosaic creation & wide collections
-                var thumbUrls = pool.Select(p => FormatSquareThumbnail(p.Track.ThumbnailUrl)).Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
+                int featSize = MemoryHelper.IsLowMemoryDevice ? 310 : 480;
+                var thumbUrls = pool.Select(p => FormatSquareThumbnail(p.Track.ThumbnailUrl, featSize)).Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
 
-                // 2. Generate People Hub Style Mosaic Tiles (3x3 = 9 boxes, 2x2 = 4 boxes) & Cache Local Images
+                // 2. Generate People Hub Style Mosaic Tiles (3x3 = 9 boxes, 2x2 = 4 boxes) & Cache Local Images sequentially
+                // Running them one at a time avoids parallel LOH bitmap spikes (> 85 KB each) on 512MB phones.
                 string mosaic3x3_Path = null;
                 string mosaic2x2_Path = null;
                 string feat0_Path = null;
@@ -289,39 +308,21 @@ namespace YTMusicWP.Services
 
                 try
                 {
-                    var tasks = new List<Task>();
-                    Task<string> task9 = null;
-                    Task<string> task4 = null;
-                    Task<string> taskFeat0 = null;
-                    Task<string> taskFeat1 = null;
-
                     if (thumbUrls.Count >= 4)
                     {
-                        task9 = GenerateMosaicTileAsync(thumbUrls.Take(9).ToList(), 3, "tile_mosaic_3x3.png");
-                        task4 = GenerateMosaicTileAsync(thumbUrls.Take(4).ToList(), 2, "tile_mosaic_2x2.png");
-                        tasks.Add(task9);
-                        tasks.Add(task4);
+                        var mosaicUrls = pool.Select(p => FormatSquareThumbnail(p.Track.ThumbnailUrl, 180)).Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
+                        mosaic3x3_Path = await GenerateMosaicTileAsync(mosaicUrls.Take(9).ToList(), 3, "tile_mosaic_3x3.png");
+                        mosaic2x2_Path = await GenerateMosaicTileAsync(mosaicUrls.Take(4).ToList(), 2, "tile_mosaic_2x2.png");
                     }
 
                     if (pool.Count > 0)
                     {
-                        taskFeat0 = CacheLocalTileImageAsync(FormatSquareThumbnail(pool[0].Track.ThumbnailUrl), "tile_feat_0.png");
-                        tasks.Add(taskFeat0);
+                        feat0_Path = await CacheLocalTileImageAsync(FormatSquareThumbnail(pool[0].Track.ThumbnailUrl, featSize), "tile_feat_0.png");
                     }
 
                     if (pool.Count > 1)
                     {
-                        taskFeat1 = CacheLocalTileImageAsync(FormatSquareThumbnail(pool[1].Track.ThumbnailUrl), "tile_feat_1.png");
-                        tasks.Add(taskFeat1);
-                    }
-
-                    if (tasks.Count > 0)
-                    {
-                        await Task.WhenAll(tasks);
-                        if (task9 != null) mosaic3x3_Path = task9.Result;
-                        if (task4 != null) mosaic2x2_Path = task4.Result;
-                        if (taskFeat0 != null) feat0_Path = taskFeat0.Result;
-                        if (taskFeat1 != null) feat1_Path = taskFeat1.Result;
+                        feat1_Path = await CacheLocalTileImageAsync(FormatSquareThumbnail(pool[1].Track.ThumbnailUrl, featSize), "tile_feat_1.png");
                     }
                 }
                 catch { }
@@ -363,7 +364,9 @@ namespace YTMusicWP.Services
                 // --- Item 3: People 4-Box Mosaic (Medium & Large) ---
                 if (maxQueueItems >= 4 && !string.IsNullOrEmpty(mosaic2x2_Path))
                 {
-                    PushPeopleMosaicTile(updater, mosaic2x2_Path, thumbUrls.Skip(4).Take(5).ToList(), "mosaic_4_tile", 3);
+                    var mosaic4Thumbs = thumbUrls.Skip(4).Take(5).ToList();
+                    if (mosaic4Thumbs.Count == 0) mosaic4Thumbs = thumbUrls.Take(5).ToList();
+                    PushPeopleMosaicTile(updater, mosaic2x2_Path, mosaic4Thumbs, "mosaic_4_tile", 3);
                 }
 
                 // --- Item 4: Featured Track 2 with Photos-Style Vertical Slide ---
@@ -376,6 +379,10 @@ namespace YTMusicWP.Services
                 ScheduleDaypartNotifications(pool.Select(p => p.Track));
             }
             catch { }
+            finally
+            {
+                if (gateEntered) _recommendRunGate.Release();
+            }
         }
 
         // ── Secondary Tiles (Pin to Start Screen) ──
@@ -729,7 +736,8 @@ namespace YTMusicWP.Services
                         uint cropSize = Math.Min(srcW, srcH);
                         uint cropX = (srcW - cropSize) / 2;
                         uint cropY = (srcH - cropSize) / 2;
-                        uint targetSize = Math.Min(cropSize, 480);
+                        uint maxTarget = MemoryHelper.IsLowMemoryDevice ? 310u : 480u;
+                        uint targetSize = Math.Min(cropSize, maxTarget);
                         if (targetSize < 120) targetSize = cropSize;
 
                         var transform = new BitmapTransform
@@ -821,20 +829,8 @@ namespace YTMusicWP.Services
                 urlsToFetch.Add(url);
             }
 
-            // Download all in parallel
-            var downloadTasks = urlsToFetch.Select(async u =>
-            {
-                try
-                {
-                    if (string.IsNullOrEmpty(u)) return null;
-                    return await _httpClient.GetByteArrayAsync(u);
-                }
-                catch { return null; }
-            }).ToArray();
-
-            byte[][] downloadedBytes = await Task.WhenAll(downloadTasks);
-
-            // Decode, center-crop to 1:1, and blit each thumbnail slot
+            // Download, decode, center-crop to 1:1, and blit each thumbnail slot sequentially
+            // so at most one JPEG buffer and one decoded slot exist in memory at a time.
             for (int idx = 0; idx < targetCount; idx++)
             {
                 int r = idx / gridSize;
@@ -842,7 +838,12 @@ namespace YTMusicWP.Services
                 int destX = pad + c * (tileSize + pad);
                 int destY = pad + r * (tileSize + pad);
 
-                byte[] raw = downloadedBytes[idx];
+                byte[] raw = null;
+                string fetchUrl = urlsToFetch[idx];
+                if (!string.IsNullOrEmpty(fetchUrl))
+                {
+                    try { raw = await _httpClient.GetByteArrayAsync(fetchUrl); } catch { raw = null; }
+                }
                 byte[] tileBytes = null;
 
                 if (raw != null && raw.Length > 0)
@@ -939,16 +940,23 @@ namespace YTMusicWP.Services
 
         public static string FormatSquareThumbnail(string url)
         {
+            return FormatSquareThumbnail(url, 480);
+        }
+
+        public static string FormatSquareThumbnail(string url, int maxSize)
+        {
             if (string.IsNullOrEmpty(url)) return url;
+            int size = maxSize > 0 ? maxSize : 480;
 
             // Google CDN / YouTube Music thumbnails (*.googleusercontent.com, *.ggpht.com)
-            // Replace any size parameter (e.g. =w120-h120, =s192, =w60-h60-l90-rj) with 1:1 square crop =w480-h480-l90-rj
+            // Replace any size parameter (e.g. =w120-h120, =s192, =w60-h60-l90-rj) with 1:1 square crop
             if (url.Contains("googleusercontent.com") || url.Contains("ggpht.com"))
             {
+                string param = string.Format("=w{0}-h{0}-l90-rj", size);
                 int eqIdx = url.LastIndexOf("=");
                 if (eqIdx > 0)
-                    return url.Substring(0, eqIdx) + "=w480-h480-l90-rj";
-                return url + "=w480-h480-l90-rj";
+                    return url.Substring(0, eqIdx) + param;
+                return url + param;
             }
 
             // YouTube video thumbnails — avoid 4:3 letterboxed hqdefault

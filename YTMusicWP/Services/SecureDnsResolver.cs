@@ -38,7 +38,8 @@ namespace YTMusicWP.Services
         private static readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
         private static readonly object _cacheLock = new object();
 
-        // Reusable HttpClient with certificate mismatch tolerance for direct IP connections
+        // Reusable HttpClient with hostname mismatch tolerance only for direct IP DoH connections
+        // (Untrusted and Expired certificates are never ignored).
         private static HttpClient _dohClient;
         private static readonly object _clientLock = new object();
 
@@ -51,9 +52,7 @@ namespace YTMusicWP.Services
                     if (_dohClient == null)
                     {
                         var filter = new HttpBaseProtocolFilter();
-                        filter.IgnorableServerCertificateErrors.Add(ChainValidationResult.Untrusted);
                         filter.IgnorableServerCertificateErrors.Add(ChainValidationResult.InvalidName);
-                        filter.IgnorableServerCertificateErrors.Add(ChainValidationResult.Expired);
                         _dohClient = new HttpClient(filter);
                     }
                 }
@@ -223,7 +222,7 @@ namespace YTMusicWP.Services
                     if (item.ContainsKey("type") && (int)item.GetNamedNumber("type") == 1 && item.ContainsKey("data"))
                     {
                         string ipStr = item.GetNamedString("data");
-                        if (IsIpv4(ipStr))
+                        if (IsIpv4(ipStr) && IsPublicRoutableIpv4(ipStr))
                         {
                             double ttlSec = 300;
                             if (item.ContainsKey("TTL"))
@@ -235,6 +234,17 @@ namespace YTMusicWP.Services
 
                             lock (_cacheLock)
                             {
+                                if (!_cache.ContainsKey(host) && _cache.Count >= 256)
+                                {
+                                    DateTime now = DateTime.UtcNow;
+                                    var expiredKeys = new List<string>();
+                                    foreach (var kv in _cache)
+                                    {
+                                        if (now >= kv.Value.ExpiryUtc) expiredKeys.Add(kv.Key);
+                                    }
+                                    foreach (var k in expiredKeys) _cache.Remove(k);
+                                    if (_cache.Count >= 256) _cache.Clear();
+                                }
                                 _cache[host] = new CacheEntry
                                 {
                                     Ip = ipStr,
@@ -254,6 +264,25 @@ namespace YTMusicWP.Services
             }
 
             return null;
+        }
+
+        private static bool IsPublicRoutableIpv4(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return false;
+            var parts = ip.Split('.');
+            if (parts.Length != 4) return false;
+            int a, b, c, d;
+            if (!int.TryParse(parts[0], out a) || !int.TryParse(parts[1], out b) ||
+                !int.TryParse(parts[2], out c) || !int.TryParse(parts[3], out d))
+                return false;
+            if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255)
+                return false;
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+            if (a == 169 && b == 254) return false;
+            if (a == 172 && b >= 16 && b <= 31) return false;
+            if (a == 192 && b == 168) return false;
+            if (a == 100 && b >= 64 && b <= 127) return false; // CGNAT
+            return true;
         }
 
         private static bool IsIpv4(string host)

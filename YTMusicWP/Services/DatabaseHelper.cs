@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Storage;
 using YTMusicWP.Models;
@@ -11,62 +12,55 @@ namespace YTMusicWP.Services
 {
     public static class DatabaseHelper
     {
+        private static readonly SemaphoreSlim _dbGate = new SemaphoreSlim(1, 1);
         private static SQLiteAsyncConnection _db;
+        private static bool _initialized = false;
         private static bool _sqliteDisabled = false;
+
+        public static bool IsReady { get { return _db != null; } }
 
         public static async Task InitializeAsync()
         {
-            if (_sqliteDisabled) return;
+            if (_sqliteDisabled || _initialized) return;
 
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                SQLitePCL.Batteries_V2.Init();
-            }
-            catch (Exception pex)
-            {
-                Debug.WriteLine("[SQLite] Native SQLite not available: " + pex.Message + ". Using JSON storage fallback.");
-                _sqliteDisabled = true;
-                _db = null;
-                return;
-            }
+                if (_sqliteDisabled || _initialized) return;
 
-            string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "YTMusicWP.db3");
-            try
-            {
-                _db = new SQLiteAsyncConnection(dbPath);
-
-                // Create tables
-                await _db.CreateTableAsync<HistoryEntity>();
-                await _db.CreateTableAsync<FavoriteEntity>();
-                await _db.CreateTableAsync<DownloadedEntity>();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Database Initialize Error: " + ex.Message + ". Attempting repair...");
                 try
                 {
+                    SQLitePCL.Batteries_V2.Init();
+                }
+                catch (Exception pex)
+                {
+                    Debug.WriteLine("[SQLite] Native SQLite not available: " + pex.Message + ". Using JSON storage fallback.");
+                    _sqliteDisabled = true;
                     _db = null;
-                    try
-                    {
-                        var file = await ApplicationData.Current.LocalFolder.GetFileAsync("YTMusicWP.db3");
-                        if (file != null)
-                        {
-                            await file.DeleteAsync();
-                        }
-                    }
-                    catch { }
+                    return;
+                }
 
+                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "YTMusicWP.db3");
+                try
+                {
                     _db = new SQLiteAsyncConnection(dbPath);
+
+                    // Create tables
                     await _db.CreateTableAsync<HistoryEntity>();
                     await _db.CreateTableAsync<FavoriteEntity>();
                     await _db.CreateTableAsync<DownloadedEntity>();
+                    _initialized = true;
                 }
-                catch (Exception retryEx)
+                catch (Exception ex)
                 {
-                    Debug.WriteLine("Database Repair Error: " + retryEx.Message + ". Using JSON storage fallback.");
-                    _sqliteDisabled = true;
+                    // Never delete YTMusicWP.db3 blindly on transient failure/file-lock/OOM (preserves user history/favorites/downloads)
+                    Debug.WriteLine("Database Initialize Error: " + ex.Message + ". Using JSON storage fallback.");
                     _db = null;
                 }
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 
@@ -77,8 +71,10 @@ namespace YTMusicWP.Services
         {
             if (_db == null || track == null || string.IsNullOrEmpty(track.VideoId)) return;
 
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<HistoryEntity>().Where(x => x.VideoId == track.VideoId).FirstOrDefaultAsync();
                 if (existing != null)
                 {
@@ -99,6 +95,10 @@ namespace YTMusicWP.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("AddOrUpdateHistoryAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 
@@ -187,8 +187,10 @@ namespace YTMusicWP.Services
         public static async Task AddFavoriteAsync(YouTubeTrack track)
         {
             if (_db == null || track == null || string.IsNullOrEmpty(track.VideoId)) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<FavoriteEntity>().Where(x => x.VideoId == track.VideoId).FirstOrDefaultAsync();
                 if (existing == null)
                 {
@@ -200,13 +202,19 @@ namespace YTMusicWP.Services
             {
                 Debug.WriteLine("AddFavoriteAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
         }
 
         public static async Task RemoveFavoriteAsync(string videoId)
         {
             if (_db == null || string.IsNullOrEmpty(videoId)) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<FavoriteEntity>().Where(x => x.VideoId == videoId).FirstOrDefaultAsync();
                 if (existing != null)
                 {
@@ -216,6 +224,10 @@ namespace YTMusicWP.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("RemoveFavoriteAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 
@@ -261,8 +273,10 @@ namespace YTMusicWP.Services
         public static async Task AddOrUpdateDownloadedAsync(string fileName, YouTubeTrack track, string localThumbPath)
         {
             if (_db == null || string.IsNullOrEmpty(fileName) || track == null) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<DownloadedEntity>().Where(x => x.FileName == fileName).FirstOrDefaultAsync();
                 if (existing != null)
                 {
@@ -289,6 +303,10 @@ namespace YTMusicWP.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("AddOrUpdateDownloadedAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 

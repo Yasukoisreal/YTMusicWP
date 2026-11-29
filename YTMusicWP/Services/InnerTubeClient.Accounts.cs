@@ -137,21 +137,25 @@ namespace YTMusicWP
                     request.Headers.TryAddWithoutValidation("Cookie", cookieString);
                     request.Headers.TryAddWithoutValidation("Authorization", GenerateSAPISIDHash(sapisid));
 
-                    using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
+                    using (var response = await _authClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
                     {
-                        string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                         if (!response.IsSuccessStatusCode)
                         {
                             Debug.WriteLine("[Accounts] switcher HTTP " + (int)response.StatusCode);
                             return result;
                         }
-                        // The body is wrapped: ")]}'" before the JSON and a ";" after it, so read exactly one object
-                        int start = text.IndexOf('{');
-                        if (start < 0) return result;
-                        using (var sr = new System.IO.StringReader(text.Substring(start)))
-                        using (var jr = new JsonTextReader(sr))
+                        // The body is wrapped: ")]}'" before the JSON and a ";" after it, so stream past the prefix to '{'
+                        using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var sr = new System.IO.StreamReader(stream, System.Text.Encoding.UTF8))
                         {
-                            result = ParseAccountSwitcher(JObject.Load(jr));
+                            int ch;
+                            while ((ch = sr.Peek()) >= 0 && ch != '{')
+                                sr.Read();
+                            if (sr.Peek() != '{') return result;
+                            using (var jr = new JsonTextReader(sr))
+                            {
+                                result = ParseAccountSwitcher(JObject.Load(jr));
+                            }
                         }
                     }
                 }

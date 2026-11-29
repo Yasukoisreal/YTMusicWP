@@ -1234,4 +1234,115 @@ Swipe up for the next one.</value>
   <data name="Toast_OlmpRestarting" xml:space="preserve">
     <value>Restarting OLMP server...</value>
   </data>
+  <data name="Lyrics_OffsetMsFormat" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="Comments_Title.Text" xml:space="preserve">
+    <value>Comments</value>
+  </data>
+  <data name="Comments_Loading.Text" xml:space="preserve">
+    <value>Loading comments...</value>
+  </data>
+  <data name="Comments_Error.Text" xml:space="preserve">
+    <value>Failed to load comments.</value>
+  </data>
+  <data name="Comments_Retry.Content" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="Comments_Empty.Text" xml:space="preserve">
+    <value>No comments yet.</value>
+  </data>
+  <data name="Comments_LoadMore.Text" xml:space="preserve">
+    <value>Load more comments</value>
+  </data>
+  <data name="Comments_Pinned.Text" xml:space="preserve">
+    <value>Pinned</value>
+  </data>
+  <data name="Comments_Reply.Text" xml:space="preserve">
+    <value>Reply</value>
+  </data>
+  <data name="Comments_InputBox.PlaceholderText" xml:space="preserve">
+    <value>Add a comment...</value>
+  </data>
+  <data name="Comments_SignInPrompt.Text" xml:space="preserve">
+    <value>Sign in to comment or react</value>
+  </data>
+  <data name="Comments_SignInButton.Content" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Comments_Less" xml:space="preserve">
+    <value>Less</value>
+  </data>
+  <data name="Comments_More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Comments_UnavailableLocal" xml:space="preserve">
+    <value>Comments are unavailable for local files.</value>
+  </data>
+  <data name="Comments_TurnedOff" xml:space="preserve">
+    <value>Comments are turned off for this song.</value>
+  </data>
+  <data name="Comments_You" xml:space="preserve">
+    <value>You</value>
+  </data>
+  <data name="Comments_JustNow" xml:space="preserve">
+    <value>Just now</value>
+  </data>
+  <data name="Comments_SignInRequired" xml:space="preserve">
+    <value>Sign in via WebView in Settings to react or comment.</value>
+  </data>
+  <data name="Comments_ActionFailed" xml:space="preserve">
+    <value>Action failed. Try again.</value>
+  </data>
+  <data name="Comments_ReplyingTo" xml:space="preserve">
+    <value>Replying to {0}</value>
+  </data>
+  <data name="Comments_ReplyPlaceholder" xml:space="preserve">
+    <value>Add a reply...</value>
+  </data>
+  <data name="Comments_AddPlaceholder" xml:space="preserve">
+    <value>Add a comment...</value>
+  </data>
+  <data name="Comments_Posted" xml:space="preserve">
+    <value>Comment posted</value>
+  </data>
+  <data name="Toast_OnlyHostSeek" xml:space="preserve">
+    <value>Only host can seek</value>
+  </data>
+  <data name="Settings_SpotifyCanvasTitle.Text" xml:space="preserve">
+    <value>Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyNotConfigured.Text" xml:space="preserve">
+    <value>Not configured</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnable.Text" xml:space="preserve">
+    <value>Enable Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnableDesc.Text" xml:space="preserve">
+    <value>Looping Canvas videos via direct device TLS</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriority.Text" xml:space="preserve">
+    <value>Prefer Canvas first</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriorityDesc.Text" xml:space="preserve">
+    <value>Try Spotify Canvas before Apple Music artwork</value>
+  </data>
+  <data name="Settings_SpotifySpDcLabel.Text" xml:space="preserve">
+    <value>Spotify sp_dc cookie</value>
+  </data>
+  <data name="Settings_SpotifySpDcInput.PlaceholderText" xml:space="preserve">
+    <value>Paste sp_dc value from open.spotify.com...</value>
+  </data>
+  <data name="Settings_SpotifySaveVerify.Text" xml:space="preserve">
+    <value>Save &amp; Verify</value>
+  </data>
+  <data name="Settings_SpotifyClear.Text" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Settings_SpotifyHint.Text" xml:space="preserve">
+    <value>Note: WP8.1 WebView cannot pass Spotify's login TLS. Copy sp_dc from open.spotify.com on PC/another browser (use a spare Free account).</value>
+  </data>
+  <data name="Toast_HostControlsPlayback" xml:space="preserve">
+    <value>Host controls playback</value>
+  </data>
 </root>

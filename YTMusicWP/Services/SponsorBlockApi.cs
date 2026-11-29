@@ -21,7 +21,7 @@ namespace YTMusicWP.Services
             try
             {
                 // We only care about sponsor, interaction, selfpromo, and music_offtopic (silence/non-music in MVs)
-                string url = $"https://sponsor.ajay.app/api/skipSegments?videoID={videoId}" +
+                string url = $"https://sponsor.ajay.app/api/skipSegments?videoID={Uri.EscapeDataString(videoId)}" +
                              "&category=sponsor&category=interaction&category=selfpromo&category=music_offtopic";
 
                 using (var request = new HttpRequestMessage(HttpMethod.Get, url))

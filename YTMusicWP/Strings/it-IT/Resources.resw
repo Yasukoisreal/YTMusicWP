@@ -1024,4 +1024,115 @@ Controlla la connessione e riprova.</value>
   <data name="Toast_OlmpRestarting" xml:space="preserve">
     <value>Riavvio del server OLMP in corso...</value>
   </data>
+  <data name="Lyrics_OffsetMsFormat" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="Comments_Title.Text" xml:space="preserve">
+    <value>Commenti</value>
+  </data>
+  <data name="Comments_Loading.Text" xml:space="preserve">
+    <value>Caricamento commenti...</value>
+  </data>
+  <data name="Comments_Error.Text" xml:space="preserve">
+    <value>Impossibile caricare i commenti.</value>
+  </data>
+  <data name="Comments_Retry.Content" xml:space="preserve">
+    <value>Riprova</value>
+  </data>
+  <data name="Comments_Empty.Text" xml:space="preserve">
+    <value>Nessun commento.</value>
+  </data>
+  <data name="Comments_LoadMore.Text" xml:space="preserve">
+    <value>Carica altri commenti</value>
+  </data>
+  <data name="Comments_Pinned.Text" xml:space="preserve">
+    <value>Fissato in alto</value>
+  </data>
+  <data name="Comments_Reply.Text" xml:space="preserve">
+    <value>Rispondi</value>
+  </data>
+  <data name="Comments_InputBox.PlaceholderText" xml:space="preserve">
+    <value>Aggiungi un commento...</value>
+  </data>
+  <data name="Comments_SignInPrompt.Text" xml:space="preserve">
+    <value>Accedi per commentare o reagire</value>
+  </data>
+  <data name="Comments_SignInButton.Content" xml:space="preserve">
+    <value>Accedi</value>
+  </data>
+  <data name="Comments_Less" xml:space="preserve">
+    <value>Mostra meno</value>
+  </data>
+  <data name="Comments_More" xml:space="preserve">
+    <value>Altro</value>
+  </data>
+  <data name="Comments_UnavailableLocal" xml:space="preserve">
+    <value>Commenti non disponibili per i file locali.</value>
+  </data>
+  <data name="Comments_TurnedOff" xml:space="preserve">
+    <value>I commenti sono disattivati per questo brano.</value>
+  </data>
+  <data name="Comments_You" xml:space="preserve">
+    <value>Tu</value>
+  </data>
+  <data name="Comments_JustNow" xml:space="preserve">
+    <value>Adesso</value>
+  </data>
+  <data name="Comments_SignInRequired" xml:space="preserve">
+    <value>Accedi tramite WebView nelle Impostazioni per reagire o commentare.</value>
+  </data>
+  <data name="Comments_ActionFailed" xml:space="preserve">
+    <value>Azione non riuscita. Riprova.</value>
+  </data>
+  <data name="Comments_ReplyingTo" xml:space="preserve">
+    <value>Risposta a {0}</value>
+  </data>
+  <data name="Comments_ReplyPlaceholder" xml:space="preserve">
+    <value>Aggiungi una risposta...</value>
+  </data>
+  <data name="Comments_AddPlaceholder" xml:space="preserve">
+    <value>Aggiungi un commento...</value>
+  </data>
+  <data name="Comments_Posted" xml:space="preserve">
+    <value>Commento pubblicato</value>
+  </data>
+  <data name="Toast_OnlyHostSeek" xml:space="preserve">
+    <value>Solo l'host può cercare</value>
+  </data>
+  <data name="Settings_SpotifyCanvasTitle.Text" xml:space="preserve">
+    <value>Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyNotConfigured.Text" xml:space="preserve">
+    <value>Non configurato</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnable.Text" xml:space="preserve">
+    <value>Abilita Spotify Canvas</value>
+  </data>
+  <data name="Settings_SpotifyCanvasEnableDesc.Text" xml:space="preserve">
+    <value>Video Canvas in loop tramite TLS diretto dal dispositivo</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriority.Text" xml:space="preserve">
+    <value>Preferisci prima Canvas</value>
+  </data>
+  <data name="Settings_SpotifyCanvasPriorityDesc.Text" xml:space="preserve">
+    <value>Prova Spotify Canvas prima dell'artwork Apple Music</value>
+  </data>
+  <data name="Settings_SpotifySpDcLabel.Text" xml:space="preserve">
+    <value>Cookie sp_dc di Spotify</value>
+  </data>
+  <data name="Settings_SpotifySpDcInput.PlaceholderText" xml:space="preserve">
+    <value>Incolla il valore sp_dc da open.spotify.com...</value>
+  </data>
+  <data name="Settings_SpotifySaveVerify.Text" xml:space="preserve">
+    <value>Salva e verifica</value>
+  </data>
+  <data name="Settings_SpotifyClear.Text" xml:space="preserve">
+    <value>Cancella</value>
+  </data>
+  <data name="Settings_SpotifyHint.Text" xml:space="preserve">
+    <value>Nota: la WebView di WP8.1 non supporta il TLS di accesso Spotify. Copia sp_dc da open.spotify.com su PC o un altro browser (usa un account Free secondario).</value>
+  </data>
+  <data name="Toast_HostControlsPlayback" xml:space="preserve">
+    <value>L'host controlla la riproduzione</value>
+  </data>
 </root>

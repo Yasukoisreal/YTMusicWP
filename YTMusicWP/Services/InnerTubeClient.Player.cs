@@ -1,6 +1,8 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -42,6 +44,16 @@ namespace YTMusicWP
         {
             _cachedPoTokenResult = null;
             _poTokenExpiry = DateTime.MinValue;
+        }
+
+        public static string LastResolvedQualityVideoId { get; private set; }
+        public static string LastResolvedQualityLabel { get; private set; }
+
+        private static int ParseSampleRateToken(JToken tok)
+        {
+            if (tok == null) return 0;
+            int val;
+            return int.TryParse(tok.ToString(), out val) && val > 0 ? val : 0;
         }
 
         private static async Task<RemotePoTokenResult> FetchRemotePoTokenAsync(string videoId, string clientName)
@@ -127,6 +139,7 @@ namespace YTMusicWP
         public static string LastResolveDebug = "";
 
         // [OPT] Cache captions from player response — avoids duplicate InnerTube call in GetCaptionTracksAsync
+        private static readonly object _captionsCacheLock = new object();
         private static string _cachedCaptionsVideoId;
         private static JToken _cachedCaptionsData;
 
@@ -223,8 +236,9 @@ namespace YTMusicWP
         /// Resolves a playable stream URL. With <paramref name="muxedVideo"/> it returns the progressive
         /// 360p MP4 (itag 18, video + AAC audio) for MediaElement playback instead of an audio stream,
         /// and skips SABR/DASH fallbacks since those are audio-only here.
+        /// Pass <paramref name="allowSabr"/> as false when a direct HTTP URL is required (e.g. offline downloads).
         /// </summary>
-        public static async Task<string> ResolveStreamUrlAsync(string videoId, bool isLive = false, bool muxedVideo = false)
+        public static async Task<string> ResolveStreamUrlAsync(string videoId, bool isLive = false, bool muxedVideo = false, bool allowSabr = true)
         {
             LastResolveDebug = "";
             if (string.IsNullOrEmpty(videoId) || videoId.StartsWith("LOCAL:") || videoId.StartsWith("CHANNEL:") || videoId.StartsWith("PLAYLIST:"))
@@ -274,7 +288,6 @@ namespace YTMusicWP
                     continue; // Bỏ qua nếu client yêu cầu cookie mà chưa đăng nhập
 
                 string vd = defaultVd;
-                string poTokenField = "";
                 string currentPoToken = null;
 
                 try
@@ -287,7 +300,6 @@ namespace YTMusicWP
                         if (tokenInfo != null && !string.IsNullOrEmpty(tokenInfo.PoToken))
                         {
                             currentPoToken = tokenInfo.PoToken;
-                            poTokenField = ",\"serviceIntegrityDimensions\":{\"poToken\":\"" + tokenInfo.PoToken + "\"}";
                             if (!string.IsNullOrEmpty(tokenInfo.VisitorData))
                             {
                                 vd = tokenInfo.VisitorData;
@@ -295,63 +307,115 @@ namespace YTMusicWP
                         }
                     }
 
-                    string vdField = !string.IsNullOrEmpty(vd) ? ",\"visitorData\":\"" + vd + "\"" : "";
+                    var clientObj = new JObject
+                    {
+                        ["clientName"] = client.ClientName,
+                        ["clientVersion"] = client.ClientVersion,
+                        ["userAgent"] = client.UserAgent,
+                        ["hl"] = "en",
+                        ["gl"] = "US"
+                    };
+                    if (!string.IsNullOrEmpty(vd))
+                    {
+                        clientObj["visitorData"] = vd;
+                    }
+                    if (!string.IsNullOrEmpty(client.ExtraClientParams))
+                    {
+                        var extraObj = JObject.Parse("{" + client.ExtraClientParams.TrimStart(',') + "}");
+                        foreach (var prop in extraObj.Properties())
+                        {
+                            clientObj[prop.Name] = prop.Value;
+                        }
+                    }
 
-                    string requestBody = "{" +
-                        "\"contentCheckOk\":true," +
-                        "\"racyCheckOk\":true," +
-                        "\"context\":{\"client\":{" +
-                            "\"clientName\":\"" + client.ClientName + "\"," +
-                            "\"clientVersion\":\"" + client.ClientVersion + "\"," +
-                            "\"userAgent\":\"" + client.UserAgent + "\"," +
-                            "\"hl\":\"en\",\"gl\":\"US\"" +
-                            vdField +
-                            client.ExtraClientParams +
-                        "}}" + poTokenField + "," +
-                        "\"videoId\":\"" + videoId + "\"" +
-                    "}";
+                    var bodyObj = new JObject
+                    {
+                        ["contentCheckOk"] = true,
+                        ["racyCheckOk"] = true,
+                        ["context"] = new JObject { ["client"] = clientObj },
+                        ["videoId"] = videoId
+                    };
+                    if (!string.IsNullOrEmpty(currentPoToken))
+                    {
+                        bodyObj["serviceIntegrityDimensions"] = new JObject
+                        {
+                            ["poToken"] = currentPoToken
+                        };
+                    }
+                    string requestBody = bodyObj.ToString(Formatting.None);
 
                     string playerHost = client.ClientName == "WEB_REMIX" ? "https://music.youtube.com" : "https://www.youtube.com";
                     string playerUrl = playerHost + "/youtubei/v1/player?key=" + client.ApiKey + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,captions";
-                    var resolved = await Services.SecureDnsResolver.RewriteUrlAsync(playerUrl).ConfigureAwait(false);
 
-                    string json = null;
-                    using (var req = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Post, new Uri(resolved.Url)))
+                    JObject data = null;
+                    string cookie = _cookieString;
+                    string sapisid = _sapisid;
+                    if (client.RequireCookie && !string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid))
                     {
-                        if (resolved.WasResolved && !string.IsNullOrEmpty(resolved.OriginalHost))
+                        using (var req = new HttpRequestMessage(HttpMethod.Post, playerUrl))
                         {
-                            req.Headers.Host = new Windows.Networking.HostName(resolved.OriginalHost);
-                        }
-                        req.Content = new Windows.Web.Http.HttpStringContent(requestBody, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json");
-                        req.Headers.TryAppendWithoutValidation("User-Agent", client.UserAgent);
-
-                        if (!string.IsNullOrEmpty(client.RequestClientNameHeader))
-                            req.Headers.TryAppendWithoutValidation("X-YouTube-Client-Name", client.RequestClientNameHeader);
-
-                        req.Headers.TryAppendWithoutValidation("X-YouTube-Client-Version", client.ClientVersion);
-
-                        if (client.RequireCookie && HasCookieAuth)
-                        {
-                            req.Headers.TryAppendWithoutValidation("Cookie", _cookieString);
-                            string origin = client.ClientName == "WEB_REMIX" ? "https://music.youtube.com" : "https://www.youtube.com";
-                            req.Headers.TryAppendWithoutValidation("Authorization", GenerateSAPISIDHash(_sapisid, origin));
+                            req.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
+                            req.Headers.TryAddWithoutValidation("User-Agent", client.UserAgent);
+                            if (!string.IsNullOrEmpty(client.RequestClientNameHeader))
+                                req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", client.RequestClientNameHeader);
+                            req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", client.ClientVersion);
+                            req.Headers.TryAddWithoutValidation("Cookie", cookie);
+                            req.Headers.TryAddWithoutValidation("Authorization", GenerateSAPISIDHash(sapisid, playerHost));
                             AddIdentityHeaders(req);
-                            req.Headers.TryAppendWithoutValidation("Origin", origin);
-                            req.Headers.TryAppendWithoutValidation("Referer", origin + "/");
-                        }
+                            req.Headers.TryAddWithoutValidation("Origin", playerHost);
+                            req.Headers.TryAddWithoutValidation("Referer", playerHost + "/");
 
-                        var httpClient = GetWinrtClient();
-                        using (var resp = await httpClient.SendRequestAsync(req).AsTask().ConfigureAwait(false))
-                        {
-                            if (!resp.IsSuccessStatusCode)
+                            using (var resp = await _authClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
                             {
-                                LastResolveDebug += " H" + (int)resp.StatusCode;
-                                continue;
+                                if (!resp.IsSuccessStatusCode)
+                                {
+                                    LastResolveDebug += " H" + (int)resp.StatusCode;
+                                    continue;
+                                }
+                                using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                using (var sr = new StreamReader(netStream))
+                                using (var jr = new JsonTextReader(sr))
+                                {
+                                    data = JObject.Load(jr);
+                                }
                             }
-                            json = await resp.Content.ReadAsStringAsync().AsTask().ConfigureAwait(false);
                         }
                     }
-                    var data = JObject.Parse(json);
+                    else
+                    {
+                        var resolved = await Services.SecureDnsResolver.RewriteUrlAsync(playerUrl).ConfigureAwait(false);
+                        using (var req = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Post, new Uri(resolved.Url)))
+                        {
+                            if (resolved.WasResolved && !string.IsNullOrEmpty(resolved.OriginalHost))
+                            {
+                                req.Headers.Host = new Windows.Networking.HostName(resolved.OriginalHost);
+                            }
+                            req.Content = new Windows.Web.Http.HttpStringContent(requestBody, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json");
+                            req.Headers.TryAppendWithoutValidation("User-Agent", client.UserAgent);
+
+                            if (!string.IsNullOrEmpty(client.RequestClientNameHeader))
+                                req.Headers.TryAppendWithoutValidation("X-YouTube-Client-Name", client.RequestClientNameHeader);
+
+                            req.Headers.TryAppendWithoutValidation("X-YouTube-Client-Version", client.ClientVersion);
+
+                            var httpClient = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
+                            using (var resp = await httpClient.SendRequestAsync(req, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))
+                            {
+                                if (!resp.IsSuccessStatusCode)
+                                {
+                                    LastResolveDebug += " H" + (int)resp.StatusCode;
+                                    continue;
+                                }
+                                using (var iStream = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
+                                using (var netStream = iStream.AsStreamForRead())
+                                using (var sr = new StreamReader(netStream))
+                                using (var jr = new JsonTextReader(sr))
+                                {
+                                    data = JObject.Load(jr);
+                                }
+                            }
+                        }
+                    }
 
                     string status = data["playabilityStatus"]?["status"]?.ToString() ?? "?";
                     string reason = data["playabilityStatus"]?["reason"]?.ToString() ?? "";
@@ -364,11 +428,15 @@ namespace YTMusicWP
                         continue;
                     }
 
-                    // Cache captions from the first successful response
-                    if (string.IsNullOrEmpty(_cachedCaptionsVideoId) || _cachedCaptionsVideoId != videoId)
+                    // DeepClone detaches captions from the full /player JObject so streamingData/playerConfig can be collected.
+                    JToken rawCaps = data["captions"];
+                    lock (_captionsCacheLock)
                     {
-                        _cachedCaptionsVideoId = videoId;
-                        _cachedCaptionsData = data["captions"];
+                        if (string.IsNullOrEmpty(_cachedCaptionsVideoId) || _cachedCaptionsVideoId != videoId)
+                        {
+                            _cachedCaptionsVideoId = videoId;
+                            _cachedCaptionsData = rawCaps != null ? rawCaps.DeepClone() : null;
+                        }
                     }
 
                     string serverAbrUrl = data["streamingData"]?["serverAbrStreamingUrl"]?.ToString();
@@ -384,9 +452,10 @@ namespace YTMusicWP
                             string url = fmt["url"]?.ToString();
                             string mime = fmt["mimeType"]?.ToString();
                             int bitrate = fmt["bitrate"]?.Value<int>() ?? 0;
+                            int sampleRate = ParseSampleRateToken(fmt["audioSampleRate"]);
                             if (itag > 0 && !string.IsNullOrEmpty(url))
                             {
-                                candidateFormats.Add(new Services.StreamFormatInfo(itag, url, mime, bitrate));
+                                candidateFormats.Add(new Services.StreamFormatInfo(itag, url, mime, bitrate, sampleRate));
                             }
                         }
                     }
@@ -400,9 +469,10 @@ namespace YTMusicWP
                             string url = fmt["url"]?.ToString();
                             string mime = fmt["mimeType"]?.ToString();
                             int bitrate = fmt["bitrate"]?.Value<int>() ?? 0;
+                            int sampleRate = ParseSampleRateToken(fmt["audioSampleRate"]);
                             if (itag > 0 && !string.IsNullOrEmpty(url))
                             {
-                                candidateFormats.Add(new Services.StreamFormatInfo(itag, url, mime, bitrate));
+                                candidateFormats.Add(new Services.StreamFormatInfo(itag, url, mime, bitrate, sampleRate));
                             }
                         }
                     }
@@ -412,6 +482,8 @@ namespace YTMusicWP
                         var muxed = candidateFormats.FirstOrDefault(f => f.Itag == 18);
                         if (muxed != null)
                         {
+                            LastResolvedQualityVideoId = videoId;
+                            LastResolvedQualityLabel = Services.FormatSelector.FormatAudioQualityLabel(muxed.Itag, muxed.MimeType, muxed.Bitrate, muxed.SampleRate, false);
                             LastResolveDebug += " i18:OK";
                             return PrepareStreamUrl(muxed.Url);
                         }
@@ -432,6 +504,8 @@ namespace YTMusicWP
                     var bestFormat = Services.FormatSelector.SelectBestFormat(candidateFormats, qualityPref);
                     if (bestFormat != null)
                     {
+                        LastResolvedQualityVideoId = videoId;
+                        LastResolvedQualityLabel = Services.FormatSelector.FormatAudioQualityLabel(bestFormat.Itag, bestFormat.MimeType, bestFormat.Bitrate, bestFormat.SampleRate, false);
                         LastResolveDebug += " i" + bestFormat.Itag + ":OK";
                         return PrepareStreamUrl(bestFormat.Url);
                     }
@@ -446,7 +520,7 @@ namespace YTMusicWP
 
                     // 3. Fallback cho SABR streams (Google Server-side Adaptive Bitrate) - Ưu tiên số 1 cho livestream thay cho LiveMediaStreamSource
                     // Bỏ qua client ANDROID vì YouTube yêu cầu DroidGuard attestation sau 30s (SPS code 3)
-                    if (!string.IsNullOrEmpty(serverAbrUrl) && client.ClientName != "ANDROID")
+                    if (allowSabr && !string.IsNullOrEmpty(serverAbrUrl) && client.ClientName != "ANDROID")
                     {
                         string ustreamerConfig = data["streamingData"]?["ustreamerConfig"]?.ToString();
                         if (string.IsNullOrEmpty(ustreamerConfig))
@@ -466,6 +540,29 @@ namespace YTMusicWP
                         }
 
                         LastResolveDebug += " SABR:OK";
+                        string sabrQuality = null;
+                        if (formats != null)
+                        {
+                            foreach (var fmt in formats)
+                            {
+                                int sItag = fmt["itag"]?.Value<int>() ?? 0;
+                                string sMime = fmt["mimeType"]?.ToString();
+                                if (sItag == 140 || sItag == 141 || sItag == 139 ||
+                                    (!string.IsNullOrEmpty(sMime) && sMime.IndexOf("audio/mp4", StringComparison.OrdinalIgnoreCase) >= 0))
+                                {
+                                    int sBitrate = fmt["bitrate"]?.Value<int>() ?? 0;
+                                    int sRate = ParseSampleRateToken(fmt["audioSampleRate"]);
+                                    sabrQuality = Services.FormatSelector.FormatAudioQualityLabel(sItag, sMime, sBitrate, sRate, isLive);
+                                    if (sItag == 140) break;
+                                }
+                            }
+                        }
+                        if (string.IsNullOrEmpty(sabrQuality))
+                        {
+                            sabrQuality = Services.FormatSelector.FormatAudioQualityLabel(140, "audio/mp4", isLive ? 0 : 128000, 44100, isLive);
+                        }
+                        LastResolvedQualityVideoId = videoId;
+                        LastResolvedQualityLabel = sabrQuality;
                         string sabrDescriptor = "SABR:" + serverAbrUrl + "|" + (ustreamerConfig ?? "") + "|" + (client.UserAgent ?? "") + "|" + (client.RequestClientNameHeader ?? "") + "|" + (client.ClientVersion ?? "") + "|" + (effectivePo ?? "");
                         return sabrDescriptor;
                     }
@@ -516,25 +613,29 @@ namespace YTMusicWP
             try
             {
                 LastResolveDebug += " PIPED";
-                string pipedUrl = "https://pipedapi.adminforge.de/streams/" + videoId;
+                string pipedUrl = "https://pipedapi.adminforge.de/streams/" + Uri.EscapeDataString(videoId);
                 using (var req = new HttpRequestMessage(HttpMethod.Get, pipedUrl))
                 using (var cts = new CancellationTokenSource(4000))
-                using (var resp = await _client.SendAsync(req, cts.Token))
+                using (var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token))
                 {
                     if (resp.IsSuccessStatusCode)
                     {
-                        string json = await resp.Content.ReadAsStringAsync();
-                        var data = JObject.Parse(json);
-                        var audioStreams = data["audioStreams"];
-                        if (audioStreams != null)
+                        using (var netStream = await resp.Content.ReadAsStreamAsync())
+                        using (var sr = new StreamReader(netStream))
+                        using (var jr = new JsonTextReader(sr))
                         {
-                            foreach (var stream in audioStreams)
+                            var data = JObject.Load(jr);
+                            var audioStreams = data["audioStreams"];
+                            if (audioStreams != null)
                             {
-                                string url = stream["url"]?.ToString();
-                                if (!string.IsNullOrEmpty(url))
+                                foreach (var stream in audioStreams)
                                 {
-                                    LastResolveDebug += " P:OK";
-                                    return url; // Piped URLs usually don't need ratebypass
+                                    string url = stream["url"]?.ToString();
+                                    if (!string.IsNullOrEmpty(url))
+                                    {
+                                        LastResolveDebug += " P:OK";
+                                        return url; // Piped URLs usually don't need ratebypass
+                                    }
                                 }
                             }
                         }
@@ -649,37 +750,44 @@ namespace YTMusicWP
             {
                 // [OPT] Use cached captions from ResolveStreamUrlAsync if available (same videoId)
                 JToken captionsNode = null;
-                if (_cachedCaptionsVideoId == videoId && _cachedCaptionsData != null)
+                lock (_captionsCacheLock)
                 {
-                    captionsNode = _cachedCaptionsData;
+                    if (_cachedCaptionsVideoId == videoId && _cachedCaptionsData != null)
+                        captionsNode = _cachedCaptionsData;
+                }
+                if (captionsNode != null)
+                {
                     System.Diagnostics.Debug.WriteLine("[Captions] Using cached data from player response");
                 }
                 else
                 {
                     // Fallback: make a separate API call (only when cache miss)
                     string vd = await GetVisitorDataAsync();
-                    string vdField = !string.IsNullOrEmpty(vd) ? ",\"visitorData\":\"" + vd + "\"" : "";
-                    string requestBody = "{" +
-                        "\"contentCheckOk\":true," +
-                        "\"context\":{\"client\":{" +
-                            "\"clientName\":\"ANDROID_VR\"," +
-                            "\"clientVersion\":\"1.60.19\"," +
-                            "\"deviceMake\":\"Oculus\"," +
-                            "\"deviceModel\":\"Quest 3\"," +
-                            "\"osName\":\"ANDROID\"," +
-                            "\"osVersion\":\"12L\"," +
-                            "\"platform\":\"MOBILE\"," +
-                            "\"clientScreen\":0," +
-                            "\"hl\":\"en\",\"gl\":\"US\"" +
-                            vdField +
-                        "}}," +
-                        "\"videoId\":\"" + videoId + "\"" +
-                    "}";
+                    var capClient = new JObject
+                    {
+                        ["clientName"] = "ANDROID_VR",
+                        ["clientVersion"] = "1.60.19",
+                        ["deviceMake"] = "Oculus",
+                        ["deviceModel"] = "Quest 3",
+                        ["osName"] = "ANDROID",
+                        ["osVersion"] = "12L",
+                        ["platform"] = "MOBILE",
+                        ["clientScreen"] = 0,
+                        ["hl"] = "en",
+                        ["gl"] = "US"
+                    };
+                    if (!string.IsNullOrEmpty(vd)) capClient["visitorData"] = vd;
+                    string requestBody = new JObject
+                    {
+                        ["contentCheckOk"] = true,
+                        ["context"] = new JObject { ["client"] = capClient },
+                        ["videoId"] = videoId
+                    }.ToString(Formatting.None);
 
                     string capUrl = "https://www.youtube.com/youtubei/v1/player?key=AIzaSyDSXy9qVx1CzG2S7hYy7G-F6-HQ8_kB4vI&prettyPrint=false&fields=captions";
                     var resolvedCap = await Services.SecureDnsResolver.RewriteUrlAsync(capUrl).ConfigureAwait(false);
 
-                    string json;
+                    JObject data;
                     using (var req = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Post, new Uri(resolvedCap.Url)))
                     {
                         if (resolvedCap.WasResolved && !string.IsNullOrEmpty(resolvedCap.OriginalHost))
@@ -689,14 +797,19 @@ namespace YTMusicWP
                         req.Content = new Windows.Web.Http.HttpStringContent(requestBody, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json");
                         req.Headers.TryAppendWithoutValidation("User-Agent", "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip");
 
-                        var httpClient = GetWinrtClient();
-                        using (var resp = await httpClient.SendRequestAsync(req).AsTask().ConfigureAwait(false))
+                        var httpClient = resolvedCap.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
+                        using (var resp = await httpClient.SendRequestAsync(req, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))
                         {
                             if (!resp.IsSuccessStatusCode) return tracks;
-                            json = await resp.Content.ReadAsStringAsync().AsTask().ConfigureAwait(false);
+                            using (var iStream = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
+                            using (var netStream = iStream.AsStreamForRead())
+                            using (var sr = new StreamReader(netStream))
+                            using (var jr = new JsonTextReader(sr))
+                            {
+                                data = JObject.Load(jr);
+                            }
                         }
                     }
-                    var data = JObject.Parse(json);
                     captionsNode = data?["captions"];
                 }
 
@@ -725,10 +838,16 @@ namespace YTMusicWP
             var lines = new List<LyricLine>();
             try
             {
+                if (string.IsNullOrWhiteSpace(captionUrl)) return lines;
+                Uri capUri;
+                if (!Uri.TryCreate(captionUrl, UriKind.Absolute, out capUri) ||
+                    !string.Equals(capUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                    return lines;
+
                 // Request XML format (default)
                 string url = captionUrl;
                 if (!url.Contains("fmt="))
-                    url += "&fmt=srv3";
+                    url += (url.Contains("?") ? "&" : "?") + "fmt=srv3";
 
                 string xml;
                 using (var resp = await _client.GetAsync(url))
@@ -768,12 +887,16 @@ namespace YTMusicWP
                     {
                         int ms = (int)(startSeconds * 1000);
 
-                        lines.Add(new LyricLine
+                        string trimmed = content.Trim();
+                        if (!string.IsNullOrWhiteSpace(trimmed))
                         {
-                            Time = TimeSpan.FromMilliseconds(ms),
-                            Text = content.Trim(),
-                            FontSize = 22
-                        });
+                            lines.Add(new LyricLine
+                            {
+                                Time = TimeSpan.FromMilliseconds(ms),
+                                Text = trimmed,
+                                FontSize = 22
+                            });
+                        }
                     }
 
                     pos = contentEnd + 7;
@@ -791,38 +914,43 @@ namespace YTMusicWP
             try
             {
                 string vd = await GetVisitorDataAsync();
-                string vdField = !string.IsNullOrEmpty(vd) ? ",\"visitorData\":\"" + vd + "\"" : "";
-                string requestBody = "{" +
-                    "\"contentCheckOk\":true," +
-                    "\"context\":{\"client\":{" +
-                        "\"clientName\":\"ANDROID_VR\"," +
-                        "\"clientVersion\":\"1.60.19\"," +
-                        "\"deviceMake\":\"Oculus\"," +
-                        "\"deviceModel\":\"Quest 3\"," +
-                        "\"osName\":\"ANDROID\"," +
-                        "\"osVersion\":\"12L\"," +
-                        "\"platform\":\"MOBILE\"," +
-                        "\"clientScreen\":0," +
-                        "\"hl\":\"en\",\"gl\":\"US\"" +
-                        vdField +
-                    "}}," +
-                    "\"videoId\":\"" + videoId + "\"" +
-                "}";
-
-                var req = new HttpRequestMessage(HttpMethod.Post,
-                    "https://www.youtube.com/youtubei/v1/player?key=AIzaSyDSXy9qVx1CzG2S7hYy7G-F6-HQ8_kB4vI&prettyPrint=false&fields=videoDetails,microformat");
-                req.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
-                req.Headers.TryAddWithoutValidation("User-Agent",
-                    "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip");
-
-                string json;
-                using (var resp = await _client.SendAsync(req))
+                var metaClient = new JObject
                 {
-                    if (!resp.IsSuccessStatusCode)
-                        return new Tuple<string, string, string, bool, string>("", "", "", false, "");
-                    json = await resp.Content.ReadAsStringAsync();
+                    ["clientName"] = "ANDROID_VR",
+                    ["clientVersion"] = "1.60.19",
+                    ["deviceMake"] = "Oculus",
+                    ["deviceModel"] = "Quest 3",
+                    ["osName"] = "ANDROID",
+                    ["osVersion"] = "12L",
+                    ["platform"] = "MOBILE",
+                    ["clientScreen"] = 0,
+                    ["hl"] = "en",
+                    ["gl"] = "US"
+                };
+                if (!string.IsNullOrEmpty(vd)) metaClient["visitorData"] = vd;
+                string requestBody = new JObject
+                {
+                    ["contentCheckOk"] = true,
+                    ["context"] = new JObject { ["client"] = metaClient },
+                    ["videoId"] = videoId
+                }.ToString(Formatting.None);
+
+                JObject data;
+                using (var req = new HttpRequestMessage(HttpMethod.Post,
+                    "https://www.youtube.com/youtubei/v1/player?key=AIzaSyDSXy9qVx1CzG2S7hYy7G-F6-HQ8_kB4vI&prettyPrint=false&fields=videoDetails,microformat"))
+                {
+                    req.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
+                    req.Headers.TryAddWithoutValidation("User-Agent",
+                        "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip");
+
+                    using (var resp = await _client.SendAsync(req))
+                    {
+                        if (!resp.IsSuccessStatusCode)
+                            return new Tuple<string, string, string, bool, string>("", "", "", false, "");
+                        string json = await resp.Content.ReadAsStringAsync();
+                        data = JObject.Parse(json);
+                    }
                 }
-                var data = JObject.Parse(json);
 
                 var details = data["videoDetails"];
                 string title = details?["title"]?.ToString() ?? "";
@@ -899,24 +1027,25 @@ namespace YTMusicWP
                     req.Headers.Add("Origin", "https://music.youtube.com");
                     req.Headers.Add("Referer", "https://music.youtube.com/");
 
-                    string json;
-                    using (var resp = await _client.SendAsync(req))
+                    using (var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
                     {
                         if (!resp.IsSuccessStatusCode) return fallbackUrl;
-                        json = await resp.Content.ReadAsStringAsync();
-                    }
-                    int idx = json.IndexOf("googleusercontent.com");
-                    if (idx != -1)
-                    {
-                        int start = json.LastIndexOf("http", idx);
-                        int end = json.IndexOf("\"", idx);
-                        if (start != -1 && end != -1)
+                        using (var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var sr = new StreamReader(stream, Encoding.UTF8))
+                        using (var jr = new JsonTextReader(sr))
                         {
-                            string u = json.Substring(start, end - start).Replace("\\/", "/").Replace("\\u0026", "&");
-                            int eq = u.LastIndexOf("=");
-                            if (eq > 0)
-                                return u.Substring(0, eq) + "=w480-h480-l90-rj";
-                            return u + "=w480-h480-l90-rj";
+                            while (jr.Read())
+                            {
+                                if (jr.TokenType == JsonToken.String)
+                                {
+                                    string u = jr.Value as string;
+                                    if (!string.IsNullOrEmpty(u) && u.IndexOf("googleusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        int eq = u.LastIndexOf('=');
+                                        return (eq > 0 ? u.Substring(0, eq) : u) + "=w480-h480-l90-rj";
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1122,15 +1251,28 @@ namespace YTMusicWP
                 try
                 {
                     string vd = await GetVisitorDataAsync();
-                    string vdField = !string.IsNullOrEmpty(vd) ? ",\"visitorData\":\"" + vd + "\"" : "";
-                    string reqBody = "{\"contentCheckOk\":true,\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20260304.03.00\",\"hl\":\"en\",\"gl\":\"US\"" + vdField + "}},\"videoId\":\"" + videoId + "\"}";
-                    var req = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/player?prettyPrint=false&fields=videoDetails,microformat");
-                    req.Content = new StringContent(reqBody, Encoding.UTF8, "application/json");
-                    req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0");
-                    req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
-
-                    using (var resp = await _client.SendAsync(req))
+                    var creditClient = new JObject
                     {
+                        ["clientName"] = "WEB_REMIX",
+                        ["clientVersion"] = "1.20260304.03.00",
+                        ["hl"] = "en",
+                        ["gl"] = "US"
+                    };
+                    if (!string.IsNullOrEmpty(vd)) creditClient["visitorData"] = vd;
+                    string reqBody = new JObject
+                    {
+                        ["contentCheckOk"] = true,
+                        ["context"] = new JObject { ["client"] = creditClient },
+                        ["videoId"] = videoId
+                    }.ToString(Formatting.None);
+                    using (var req = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/player?prettyPrint=false&fields=videoDetails,microformat"))
+                    {
+                        req.Content = new StringContent(reqBody, Encoding.UTF8, "application/json");
+                        req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0");
+                        req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+
+                        using (var resp = await _client.SendAsync(req))
+                        {
                         if (resp.IsSuccessStatusCode)
                         {
                             string json = await resp.Content.ReadAsStringAsync();
@@ -1175,6 +1317,7 @@ namespace YTMusicWP
                                     credits.PerformedBy = details["author"]?.ToString() ?? artist;
                                 }
                             }
+                        }
                         }
                     }
                 }

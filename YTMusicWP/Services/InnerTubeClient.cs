@@ -14,9 +14,25 @@ namespace YTMusicWP
     /// </summary>
     public static partial class InnerTubeClient
     {
-        private static readonly HttpClient _client = new HttpClient() { Timeout = TimeSpan.FromSeconds(15) };
+        private static readonly HttpClient _client = CreateNonCookieHttpClient();
         private static Windows.Web.Http.HttpClient _winrtClient;
+        private static Windows.Web.Http.HttpClient _winrtDirectIpClient;
         private static readonly object _winrtClientLock = new object();
+
+        private static HttpClient CreateNonCookieHttpClient()
+        {
+            try
+            {
+                return new HttpClient(new System.Net.Http.HttpClientHandler { UseCookies = false })
+                {
+                    Timeout = TimeSpan.FromSeconds(15)
+                };
+            }
+            catch
+            {
+                return new HttpClient() { Timeout = TimeSpan.FromSeconds(15) };
+            }
+        }
 
         public static Windows.Web.Http.HttpClient GetWinrtClient()
         {
@@ -26,15 +42,32 @@ namespace YTMusicWP
                 {
                     if (_winrtClient == null)
                     {
-                        var filter = new Windows.Web.Http.Filters.HttpBaseProtocolFilter();
-                        filter.IgnorableServerCertificateErrors.Add(Windows.Security.Cryptography.Certificates.ChainValidationResult.Untrusted);
-                        filter.IgnorableServerCertificateErrors.Add(Windows.Security.Cryptography.Certificates.ChainValidationResult.InvalidName);
-                        filter.IgnorableServerCertificateErrors.Add(Windows.Security.Cryptography.Certificates.ChainValidationResult.Expired);
-                        _winrtClient = new Windows.Web.Http.HttpClient(filter);
+                        _winrtClient = new Windows.Web.Http.HttpClient();
                     }
                 }
             }
             return _winrtClient;
+        }
+
+        /// <summary>
+        /// Direct-IP WinRT client for SecureDnsResolver-rewritten requests where SNI/URI host is an IP literal.
+        /// Keeps untrusted/expired certificate rejection active; allows only InvalidName for the IP rewrite.
+        /// </summary>
+        public static Windows.Web.Http.HttpClient GetWinrtDirectIpClient()
+        {
+            if (_winrtDirectIpClient == null)
+            {
+                lock (_winrtClientLock)
+                {
+                    if (_winrtDirectIpClient == null)
+                    {
+                        var filter = new Windows.Web.Http.Filters.HttpBaseProtocolFilter();
+                        filter.IgnorableServerCertificateErrors.Add(Windows.Security.Cryptography.Certificates.ChainValidationResult.InvalidName);
+                        _winrtDirectIpClient = new Windows.Web.Http.HttpClient(filter);
+                    }
+                }
+            }
+            return _winrtDirectIpClient;
         }
 
         private static string _cachedVisitorData = null;
@@ -178,7 +211,7 @@ namespace YTMusicWP
                     }
                     request.Headers.TryAppendWithoutValidation("User-Agent", "Mozilla/5.0 (Linux; Andr0id 9; BRAVIA 8K UR2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Safari/537.36 OPR/46.0.2207.0 OMI/4.21.0.273.DIA6.149 Model/Sony-BRAVIA-8K-UR2,gzip(gfe)");
 
-                    var client = GetWinrtClient();
+                    var client = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
                     using (var resp = await client.SendRequestAsync(request).AsTask().ConfigureAwait(false))
                     {
                         if (resp.IsSuccessStatusCode)
@@ -342,7 +375,7 @@ namespace YTMusicWP
                         }
                     }
 
-                    var client = GetWinrtClient();
+                    var client = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
                     // ResponseHeadersRead: parse straight from the network instead of first buffering the whole
                     // (often 0.5-2 MB) body, so a big response is not held twice (raw + JObject) on 512MB phones.
                     using (var resp = await client.SendRequestAsync(request, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))

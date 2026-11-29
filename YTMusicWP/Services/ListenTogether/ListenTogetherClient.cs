@@ -144,11 +144,13 @@ namespace YTMusicWP.Services.ListenTogether
 
         public async Task<bool> SendRawAsync(string msgType, byte[] payload)
         {
-            if (_webSocket == null) return false;
-            await _sendLock.WaitAsync();
+            if (_isDisposed || _webSocket == null) return false;
+            bool acquired = false;
             try
             {
-                if (_webSocket == null) return false;
+                await _sendLock.WaitAsync();
+                acquired = true;
+                if (_isDisposed || _webSocket == null) return false;
                 byte[] envelopeBytes = ProtobufCodec.EncodeEnvelope(msgType, payload, false);
                 using (var writer = new DataWriter(_webSocket.OutputStream))
                 {
@@ -158,6 +160,10 @@ namespace YTMusicWP.Services.ListenTogether
                 }
                 return true;
             }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
             catch (Exception ex)
             {
                 Debug.WriteLine("[ListenTogetherClient] SendRawAsync failed for " + msgType + ": " + ex.Message);
@@ -165,7 +171,10 @@ namespace YTMusicWP.Services.ListenTogether
             }
             finally
             {
-                _sendLock.Release();
+                if (acquired && !_isDisposed)
+                {
+                    try { _sendLock.Release(); } catch (ObjectDisposedException) { }
+                }
             }
         }
 
@@ -249,6 +258,8 @@ namespace YTMusicWP.Services.ListenTogether
             }
         }
 
+        private CancellationTokenSource _reconnectCts;
+
         private void ScheduleReconnect(string reason)
         {
             if (_isExplicitDisconnect || _isDisposed)
@@ -268,13 +279,40 @@ namespace YTMusicWP.Services.ListenTogether
             _reconnectAttempts++;
             Disconnected?.Invoke(reason, true);
 
-            var timer = new System.Threading.Timer(async _ =>
-            {
-                Debug.WriteLine("[ListenTogetherClient] Reconnecting attempt " + _reconnectAttempts + "...");
-                await StartConnectionAsync();
-            }, null, _reconnectDelayMs, Timeout.Infinite);
-
+            CancelReconnectTimer();
+            var reconnectCts = new CancellationTokenSource();
+            _reconnectCts = reconnectCts;
+            int delayMs = _reconnectDelayMs;
             _reconnectDelayMs = Math.Min(_reconnectDelayMs * 2, 30000);
+
+            var ignored = RunReconnectAfterDelayAsync(delayMs, _reconnectAttempts, reconnectCts.Token);
+        }
+
+        private async Task RunReconnectAfterDelayAsync(int delayMs, int attempt, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(delayMs, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || _isExplicitDisconnect || _isDisposed) return;
+                Debug.WriteLine("[ListenTogetherClient] Reconnecting attempt " + attempt + "...");
+                await StartConnectionAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ListenTogetherClient] Reconnect attempt error: " + ex.Message);
+            }
+        }
+
+        private void CancelReconnectTimer()
+        {
+            var oldReconnectCts = _reconnectCts;
+            _reconnectCts = null;
+            if (oldReconnectCts != null)
+            {
+                try { oldReconnectCts.Cancel(); } catch { }
+                try { oldReconnectCts.Dispose(); } catch { }
+            }
         }
 
         public void Disconnect()
@@ -282,13 +320,20 @@ namespace YTMusicWP.Services.ListenTogether
             _isExplicitDisconnect = true;
             _sessionToken = null;
             _reconnectAttempts = 0;
+            CancelReconnectTimer();
             CleanUpSocket();
             Disconnected?.Invoke("Disconnected by user", false);
         }
 
         private void CleanUpSocket()
         {
-            try { _cts?.Cancel(); } catch { }
+            var oldCts = _cts;
+            _cts = null;
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); } catch { }
+                try { oldCts.Dispose(); } catch { }
+            }
             if (_webSocket != null)
             {
                 try

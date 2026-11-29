@@ -25,8 +25,16 @@ namespace YTMusicWP.Services
         /// <summary>Releases found in the last 30 days, newest first, without touching the network.</summary>
         public static async Task<List<ReleaseInfo>> GetRecentAsync()
         {
-            var state = await LoadAsync();
-            return NewReleaseRules.Recent(state.Found, DateTime.Now);
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var state = await LoadAsync();
+                return NewReleaseRules.Recent(state.Found, DateTime.Now);
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
 
         /// <summary>
@@ -41,6 +49,7 @@ namespace YTMusicWP.Services
             try
             {
                 var state = await LoadAsync();
+                if (state.LoadFailed) return foundNow;
                 var now = DateTime.Now;
                 var lastChecked = state.Artists.ToDictionary(a => a.Key, a => a.Value.Checked);
                 var names = artists.GroupBy(a => a.Key).ToDictionary(g => g.Key, g => g.First().Value);
@@ -115,6 +124,7 @@ namespace YTMusicWP.Services
 
         private sealed class State
         {
+            public bool LoadFailed;
             public Dictionary<string, ArtistState> Artists = new Dictionary<string, ArtistState>();
             public List<ReleaseInfo> Found = new List<ReleaseInfo>();
         }
@@ -161,7 +171,12 @@ namespace YTMusicWP.Services
                     }
                 }
             }
-            catch { } // no file yet, or unreadable: start fresh
+            catch (System.IO.FileNotFoundException) { }
+            catch
+            {
+                // Transient read error or partial JSON: abort save rather than wiping existing baselines
+                state.LoadFailed = true;
+            }
             return state;
         }
 
@@ -193,8 +208,21 @@ namespace YTMusicWP.Services
             }
             var root = new JObject { ["artists"] = artists, ["found"] = found };
 
-            var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(StateFile, CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteTextAsync(file, root.ToString(Newtonsoft.Json.Formatting.None));
+            StorageFile tmpFile = null;
+            try
+            {
+                tmpFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(StateFile + ".tmp", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(tmpFile, root.ToString(Newtonsoft.Json.Formatting.None));
+                await tmpFile.RenameAsync(StateFile, NameCollisionOption.ReplaceExisting);
+            }
+            catch
+            {
+                if (tmpFile != null)
+                {
+                    try { await tmpFile.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+                }
+                throw;
+            }
         }
 
         private static string FormatTime(DateTime t)

@@ -95,42 +95,49 @@ namespace YTMusicWP
             foreach (var prop in extraParams.Properties())
                 body[prop.Name] = prop.Value;
 
+            string cookie = _cookieString;
+            string sapisid = _sapisid;
+            if (string.IsNullOrEmpty(cookie) || string.IsNullOrEmpty(sapisid))
+                return new JObject { ["_error"] = -1, ["_message"] = "Not authenticated" };
+
             string apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
             string url = $"https://music.youtube.com/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false";
-            var request = new HttpRequestMessage(HttpMethod.Post, url);
-            request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-
-            // Headers matching SimpMusic's WEB_REMIX approach
-            request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
-            if (!string.IsNullOrEmpty(CurrentLanguage))
-            {
-                request.Headers.Add("Accept-Language", CurrentLanguage);
-            }
-            request.Headers.Add("Origin", "https://music.youtube.com");
-            request.Headers.Add("Referer", "https://music.youtube.com/");
-            AddIdentityHeaders(request);
-
-            // Cookie + SAPISIDHASH auth
-            request.Headers.Add("Cookie", _cookieString);
-            request.Headers.Add("Authorization", GenerateSAPISIDHash(_sapisid));
-
             try
             {
-                using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, url))
                 {
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        string resultJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        return new JObject { ["_error"] = (int)response.StatusCode, ["_body"] = resultJson.Length > 100 ? resultJson.Substring(0, 100) : resultJson };
-                    }
+                    request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
 
-                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var reader = new StreamReader(stream))
-                    using (var jsonReader = new JsonTextReader(reader))
+                    // Headers matching SimpMusic's WEB_REMIX approach
+                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    if (!string.IsNullOrEmpty(CurrentLanguage))
                     {
-                        var parsed = JObject.Load(jsonReader);
-                        LogSignedInState(endpoint, parsed);
-                        return parsed;
+                        request.Headers.Add("Accept-Language", CurrentLanguage);
+                    }
+                    request.Headers.Add("Origin", "https://music.youtube.com");
+                    request.Headers.Add("Referer", "https://music.youtube.com/");
+                    AddIdentityHeaders(request);
+
+                    // Cookie + SAPISIDHASH auth
+                    request.Headers.Add("Cookie", cookie);
+                    request.Headers.Add("Authorization", GenerateSAPISIDHash(sapisid));
+
+                    using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            string resultJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            return new JObject { ["_error"] = (int)response.StatusCode, ["_body"] = resultJson.Length > 100 ? resultJson.Substring(0, 100) : resultJson };
+                        }
+
+                        using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var reader = new StreamReader(stream))
+                        using (var jsonReader = new JsonTextReader(reader))
+                        {
+                            var parsed = JObject.Load(jsonReader);
+                            LogSignedInState(endpoint, parsed);
+                            return parsed;
+                        }
                     }
                 }
             }
@@ -182,60 +189,65 @@ namespace YTMusicWP
             if (clientName == "WEB_REMIX") apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
             if (clientName == "ANDROID_MUSIC") apiKey = "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w";
             string url = $"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false";
-            var request = new HttpRequestMessage(HttpMethod.Post, url);
-            request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-            
-            // Required headers for standard API calls
-            request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-            request.Headers.Add("Origin", $"https://{domain}");
-            request.Headers.Add("Referer", $"https://{domain}/");
-            
-            // OAuth2 token or Cookie fallback
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Add("Authorization", "Bearer " + accessToken);
-            }
-            else if (HasCookieAuth)
-            {
-                // TVHTML5 does not accept Cookie SAPISIDHASH auth, so we must force WEB_REMIX
-                if (clientName != "WEB_REMIX")
-                {
-                    clientObj["clientName"] = "WEB_REMIX";
-                    clientObj["clientVersion"] = "1.20231214.00.00";
-                    clientObj["osName"] = "Windows";
-                    clientObj["osVersion"] = "10.0";
-                    clientObj["platform"] = "DESKTOP";
-                    
-                    // Rebuild Content with updated client context
-                    request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-                    
-                    // Update URL API key for WEB_REMIX
-                    apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
-                    request.RequestUri = new Uri($"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false");
-                }
-
-                request.Headers.Add("Cookie", _cookieString);
-                request.Headers.Add("Authorization", GenerateSAPISIDHash(_sapisid, "https://music.youtube.com"));
-                AddIdentityHeaders(request);
-            }
-
             try
             {
-                using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, url))
                 {
-                    if (!response.IsSuccessStatusCode)
+                    request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+
+                    // Required headers for standard API calls
+                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                    request.Headers.Add("Origin", $"https://{domain}");
+                    request.Headers.Add("Referer", $"https://{domain}/");
+
+                    // OAuth2 token or Cookie fallback
+                    string cookie = _cookieString;
+                    string sapisid = _sapisid;
+                    if (!string.IsNullOrEmpty(accessToken))
                     {
-                        string resultJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        return new JObject { ["_error"] = (int)response.StatusCode, ["_body"] = resultJson.Length > 100 ? resultJson.Substring(0, 100) : resultJson };
+                        request.Headers.Add("Authorization", "Bearer " + accessToken);
+                    }
+                    else if (!string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid))
+                    {
+                        // TVHTML5 does not accept Cookie SAPISIDHASH auth, so we must force WEB_REMIX
+                        if (clientName != "WEB_REMIX")
+                        {
+                            clientObj["clientName"] = "WEB_REMIX";
+                            clientObj["clientVersion"] = "1.20231214.00.00";
+                            clientObj["osName"] = "Windows";
+                            clientObj["osVersion"] = "10.0";
+                            clientObj["platform"] = "DESKTOP";
+
+                            // Rebuild Content with updated client context
+                            if (request.Content != null) request.Content.Dispose();
+                            request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+
+                            // Update URL API key for WEB_REMIX
+                            apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
+                            request.RequestUri = new Uri($"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false");
+                        }
+
+                        request.Headers.Add("Cookie", cookie);
+                        request.Headers.Add("Authorization", GenerateSAPISIDHash(sapisid, "https://music.youtube.com"));
+                        AddIdentityHeaders(request);
                     }
 
-                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var reader = new StreamReader(stream))
-                    using (var jsonReader = new JsonTextReader(reader))
+                    using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
                     {
-                        var parsed = JObject.Load(jsonReader);
-                        LogSignedInState(endpoint, parsed);
-                        return parsed;
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            string resultJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            return new JObject { ["_error"] = (int)response.StatusCode, ["_body"] = resultJson.Length > 100 ? resultJson.Substring(0, 100) : resultJson };
+                        }
+
+                        using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var reader = new StreamReader(stream))
+                        using (var jsonReader = new JsonTextReader(reader))
+                        {
+                            var parsed = JObject.Load(jsonReader);
+                            LogSignedInState(endpoint, parsed);
+                            return parsed;
+                        }
                     }
                 }
             }

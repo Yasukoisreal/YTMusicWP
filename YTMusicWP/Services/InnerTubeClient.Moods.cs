@@ -13,7 +13,9 @@ namespace YTMusicWP
     {
         private static Dictionary<string, string> _moodArtworkCache = null;
         private static bool _isCacheLoaded = false;
+        private static readonly System.Threading.SemaphoreSlim _moodCacheLock = new System.Threading.SemaphoreSlim(1, 1);
         private const string MOOD_CACHE_FILE = "mood_artwork_cache.json";
+        private const int MAX_MOOD_CACHE_ENTRIES = 200;
 
         private static List<MoodCategory> _cachedMoods = null;
         private static DateTime _moodsCacheTime = DateTime.MinValue;
@@ -22,37 +24,66 @@ namespace YTMusicWP
         private static async Task EnsureMoodArtworkCacheLoadedAsync()
         {
             if (_isCacheLoaded) return;
-            _moodArtworkCache = new Dictionary<string, string>();
+            await _moodCacheLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var file = await ApplicationData.Current.LocalFolder.GetFileAsync(MOOD_CACHE_FILE);
-                if (file != null)
+                if (_isCacheLoaded) return;
+                var loaded = new Dictionary<string, string>();
+                try
                 {
-                    string json = await FileIO.ReadTextAsync(file);
-                    if (!string.IsNullOrEmpty(json))
+                    var file = await ApplicationData.Current.LocalFolder.GetFileAsync(MOOD_CACHE_FILE);
+                    if (file != null)
                     {
-                        var dict = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
-                        if (dict != null)
+                        string json = await FileIO.ReadTextAsync(file);
+                        if (!string.IsNullOrEmpty(json))
                         {
-                            _moodArtworkCache = dict;
+                            var dict = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+                            if (dict != null)
+                            {
+                                loaded = dict;
+                            }
                         }
                     }
                 }
+                catch { }
+                _moodArtworkCache = loaded;
+                _isCacheLoaded = true;
             }
-            catch { }
-            _isCacheLoaded = true;
+            finally
+            {
+                _moodCacheLock.Release();
+            }
         }
 
-        private static async Task SaveMoodArtworkCacheAsync()
+        private static async Task SaveMoodArtworkEntryAsync(string paramsStr, string thumbUrl)
         {
+            await _moodCacheLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (_moodArtworkCache == null) return;
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(MOOD_CACHE_FILE, CreationCollisionOption.ReplaceExisting);
+                if (_moodArtworkCache == null) _moodArtworkCache = new Dictionary<string, string>();
+                if (!_moodArtworkCache.ContainsKey(paramsStr) && _moodArtworkCache.Count >= MAX_MOOD_CACHE_ENTRIES)
+                {
+                    string firstKey = null;
+                    foreach (var k in _moodArtworkCache.Keys)
+                    {
+                        firstKey = k;
+                        break;
+                    }
+                    if (firstKey != null) _moodArtworkCache.Remove(firstKey);
+                }
+                _moodArtworkCache[paramsStr] = thumbUrl;
+
                 string json = JsonConvert.SerializeObject(_moodArtworkCache);
-                await FileIO.WriteTextAsync(file, json);
+                var tmpFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(
+                    MOOD_CACHE_FILE + ".tmp", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(tmpFile, json);
+                await tmpFile.RenameAsync(MOOD_CACHE_FILE, NameCollisionOption.ReplaceExisting);
             }
             catch { }
+            finally
+            {
+                _moodCacheLock.Release();
+            }
         }
 
         public static async Task<List<MoodCategory>> BrowseMoodsAndGenresAsync()
@@ -270,10 +301,19 @@ namespace YTMusicWP
         {
             if (string.IsNullOrEmpty(paramsStr)) return null;
 
-            await EnsureMoodArtworkCacheLoadedAsync();
-            if (_moodArtworkCache != null && _moodArtworkCache.ContainsKey(paramsStr))
+            await EnsureMoodArtworkCacheLoadedAsync().ConfigureAwait(false);
+            string cachedUrl;
+            await _moodCacheLock.WaitAsync().ConfigureAwait(false);
+            try
             {
-                return _moodArtworkCache[paramsStr];
+                if (_moodArtworkCache != null && _moodArtworkCache.TryGetValue(paramsStr, out cachedUrl))
+                {
+                    return cachedUrl;
+                }
+            }
+            finally
+            {
+                _moodCacheLock.Release();
             }
 
             try
@@ -285,11 +325,7 @@ namespace YTMusicWP
 
                 if (!string.IsNullOrEmpty(thumbUrl))
                 {
-                    if (_moodArtworkCache != null)
-                    {
-                        _moodArtworkCache[paramsStr] = thumbUrl;
-                    }
-                    var ignored = SaveMoodArtworkCacheAsync();
+                    var ignored = SaveMoodArtworkEntryAsync(paramsStr, thumbUrl);
                     return thumbUrl;
                 }
             }
