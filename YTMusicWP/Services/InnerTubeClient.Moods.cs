@@ -257,7 +257,8 @@ namespace YTMusicWP
                     request.Headers.TryAppendWithoutValidation("Origin", "https://music.youtube.com");
                     request.Headers.TryAppendWithoutValidation("Referer", "https://music.youtube.com/");
 
-                    using (var resp = await GetWinrtClient().SendRequestAsync(request, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))
+                    var httpClient = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
+                    using (var resp = await httpClient.SendRequestAsync(request, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))
                     {
                         if (!resp.IsSuccessStatusCode) return null;
                         using (var input = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
