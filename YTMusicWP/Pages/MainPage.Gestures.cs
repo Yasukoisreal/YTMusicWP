@@ -237,9 +237,32 @@ namespace YTMusicWP
                 return;
             }
 
+            var lt = Services.ListenTogether.ListenTogetherManager.Instance;
+            if (lt.InRoom && !lt.IsHost)
+            {
+                _artworkSwipe.Animate(260, EasingMode.EaseOut, null,
+                    MotionHelper.To(AppleMusicArtworkTranslate, "X", 0),
+                    MotionHelper.To(AppleMusicArtworkGrid, "Opacity", 1));
+                ShowToast(Services.Loc.T("Toast_HostControlsPlayback", "Host controls playback"));
+                return;
+            }
+
             _artworkSwipeBusy = true;
-            // Previous within the first 3 s goes to the previous song; later it restarts this one and the cover stays
-            bool sameSong = prev && CurrentPositionSeconds() > 3;
+            // Skip WaitForNewCover when the track cannot actually change (first 3s back, single track, or Repeat-Off start)
+            int repeat = 0;
+            bool shuffle = false;
+            try
+            {
+                var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                if (ls.ContainsKey("RepeatMode")) repeat = Convert.ToInt32(ls["RepeatMode"]);
+                if (ls.ContainsKey("ShuffleMode")) shuffle = Convert.ToBoolean(ls["ShuffleMode"]);
+            }
+            catch { }
+            int qCount = currentQueueTracks != null ? currentQueueTracks.Count : 0;
+            int qIdx = FindTrackIndex(currentQueueTracks, currentTrack);
+            bool sameSong = qCount <= 1
+                || (prev && !_isCurrentLiveCached && CurrentPositionSeconds() > 3)
+                || (!shuffle && repeat == 0 && prev && qIdx == 0);
             object coverBefore = AppleMusicArtwork.Source;
             if (next) NextButton_Click(null, null);
             else PrevButton_Click(null, null);

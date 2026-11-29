@@ -7,12 +7,13 @@ namespace YTMusicWP.Converters
 {
     public class IsPlayingToColorConverter : IValueConverter
     {
+        private static readonly SolidColorBrush _playingBrush = new SolidColorBrush(Color.FromArgb(255, 29, 185, 84));
+        private static readonly SolidColorBrush _normalBrush = new SolidColorBrush(Colors.White);
+
         public object Convert(object value, Type targetType, object parameter, string language)
         {
             bool isPlaying = value is bool && (bool)value;
-            if (isPlaying)
-                return new SolidColorBrush(Color.FromArgb(255, 29, 185, 84));
-            return new SolidColorBrush(Colors.White);
+            return isPlaying ? _playingBrush : _normalBrush;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, string language)

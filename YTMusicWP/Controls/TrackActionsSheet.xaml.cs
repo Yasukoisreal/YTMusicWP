@@ -33,8 +33,10 @@ namespace YTMusicWP.Controls
 
         public void Show(YouTubeTrack track)
         {
+            if (track == null) return;
             BottomSheetTitle.Text = track.Title;
             BottomSheetArtist.Text = track.ChannelName;
+            BottomSheetCover.ImageSource = null;
             if (!string.IsNullOrEmpty(track.ThumbnailUrl))
             {
                 try {

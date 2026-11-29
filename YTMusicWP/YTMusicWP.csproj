@@ -133,6 +133,9 @@
     <Compile Include="Controls\SongCreditsDialog.xaml.cs">
       <DependentUpon>SongCreditsDialog.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\CommentsSheet.xaml.cs">
+      <DependentUpon>CommentsSheet.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\MainPage.Playback.cs" />
     <Compile Include="Pages\MainPage.Search.cs" />
     <Compile Include="Pages\MainPage.Auth.cs" />
@@ -146,6 +149,8 @@
     <Compile Include="Pages\MainPage.Lyrics.cs" />
     <Compile Include="Converters\SquareThumbnailConverter.cs" />
     <Compile Include="Converters\IsPlayingToColorConverter.cs" />
+    <Compile Include="Converters\SmallAvatarConverter.cs" />
+    <Compile Include="Converters\CommentValueConverters.cs" />
     <Compile Include="Pages\MainPage.Api.cs" />
     <Compile Include="Pages\MainPage.Storage.cs" />
     <Compile Include="Pages\MainPage.Navigation.cs" />
@@ -163,21 +168,32 @@
     <Compile Include="Services\InnerTubeClient.Playlist.cs" />
     <Compile Include="Services\InnerTubeClient.Search.cs" />
     <Compile Include="Services\InnerTubeClient.Browse.cs" />
+    <Compile Include="Services\InnerTubeClient.Comments.cs" />
     <Compile Include="Services\InnerTubeClient.Player.cs" />
     <Compile Include="Services\QrCodeGenerator.cs" />
     <Compile Include="Services\TileService.cs" />
     <Compile Include="Services\LumiaBlurHelper.cs" />
+    <Compile Include="Services\AppleMusicMeshGenerator.cs" />
     <Compile Include="Services\MemoryHelper.cs" />
     <Compile Include="Services\MotionHelper.cs" />
+    <Compile Include="Services\LyricsMotionMath.cs" />
     <Compile Include="Services\AccountStore.cs" />
     <Compile Include="Services\AnimatedArtworkService.cs" />
+    <Compile Include="Services\SpotifyCanvas\BouncyCastleTlsHttpClient.cs" />
+    <Compile Include="Services\SpotifyCanvas\SpotifyTotpGenerator.cs" />
+    <Compile Include="Services\SpotifyCanvas\SpotifyCanvasProto.cs" />
+    <Compile Include="Services\SpotifyCanvas\SpotifyTrackMatcher.cs" />
+    <Compile Include="Services\SpotifyCanvas\SpotifyCanvasService.cs" />
     <Compile Include="Services\InnerTubeClient.Accounts.cs" />
     <Compile Include="Services\M4aMetadataWriter.cs" />
     <Compile Include="Services\LrcParser.cs" />
     <Compile Include="Services\FormatSelector.cs" />
+    <Compile Include="Services\AudioQualityFormatter.cs" />
     <Compile Include="Services\SponsorBlockFilter.cs" />
     <Compile Include="Services\TrackDurationParser.cs" />
+    <Compile Include="Services\CommentTextTokenizer.cs" />
     <Compile Include="Models\YouTubeTrack.cs" />
+    <Compile Include="Models\YouTubeComment.cs" />
     <Compile Include="Models\SongCredits.cs" />
     <Compile Include="Models\DatabaseEntities.cs" />
     <Compile Include="Services\DatabaseHelper.cs" />
@@ -308,6 +324,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\CommentsSheet.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Themes\Styles.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -316,6 +336,10 @@
   <ItemGroup>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>..\packages\Newtonsoft.Json.13.0.4\lib\netstandard1.0\Newtonsoft.Json.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="BouncyCastle.Crypto, Version=1.8.5.0, Culture=neutral, PublicKeyToken=0e99375e54769942, processorArchitecture=MSIL">
+      <HintPath>..\packages\Portable.BouncyCastle.1.8.5\lib\netstandard1.0\BouncyCastle.Crypto.dll</HintPath>
       <Private>True</Private>
     </Reference>
     <Reference Include="System.ComponentModel.Primitives, Version=4.1.1.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
@@ -354,6 +378,10 @@
     <ProjectReference Include="..\AudioPlayerTask\AudioPlayerTask.csproj">
       <Project>{3da4ea5d-1f05-48fe-9bce-360f476f5486}</Project>
       <Name>AudioPlayerTask</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\CanvasVideoComponent\CanvasVideoComponent.vcxproj">
+      <Project>{7e6c5f40-2d3b-4a1c-9b8e-1f2a3b4c5d6e}</Project>
+      <Name>CanvasVideoComponent</Name>
     </ProjectReference>
   </ItemGroup>
   <PropertyGroup Condition=" '$(VisualStudioVersion)' == '' or '$(VisualStudioVersion)' &lt; '12.0' ">

@@ -40,10 +40,13 @@ namespace YTMusicWP
             return best >= tracks.Count * 0.6;
         }
 
+        private int _openPlaylistSeq = 0;
+
         public async void OpenYouTubePlaylist(string playlistId, string playlistName, string coverUrl = null)
         {
             Services.MemoryHelper.Mark("Playlist");
             LeaveImmersiveViewsForPage();
+            int seq = ++_openPlaylistSeq;
             try
             {
                 BringPageToFront(PlaylistDetailsView);
@@ -70,6 +73,7 @@ namespace YTMusicWP
                 if (isLocalPlaylist)
                 {
                     var localTracks = await LoadLocalPlaylistTracksAsync(playlistId);
+                    if (seq != _openPlaylistSeq || PlaylistDetailsView.Visibility != Visibility.Visible) return;
                     foreach (var t in localTracks) tracks.Add(t);
                     PlaylistDetailsSubtitle.Text = localTracks.Count + " tracks";
                 }
@@ -77,6 +81,7 @@ namespace YTMusicWP
                 {
                     string token = await GetAccessTokenAsync();
                     var plResult = await InnerTubeClient.BrowsePlaylistAsync(playlistId, null, token);
+                    if (seq != _openPlaylistSeq || PlaylistDetailsView.Visibility != Visibility.Visible) return;
                     if (!string.IsNullOrEmpty(plResult.Title))
                         PlaylistDetailsTitle.Text = plResult.Title;
 
@@ -182,189 +187,206 @@ namespace YTMusicWP
             return false;
         }
 
+        private int _openArtistSeq = 0;
+
         private async void OpenArtistProfile(string channelId, string channelName, bool trustChannelId = false)
         {
-            Services.MemoryHelper.Mark("Artist");
-            LeaveImmersiveViewsForPage();
-            _isClosingArtistProfile = false;
-            BringPageToFront(ArtistProfileView);
-            _currentArtistChannelId = channelId;
-            _currentArtistAvatarUrl = "";
-            _isFollowingArtist = _youtubeSubscriptions.Any(s => s.ChannelId == channelId);
-            Services.MotionHelper.BeginSlideIn(ArtistProfileView, ArtistTransform, ArtistSlideInStoryboard, ArtistSlideOutStoryboard);
-            ArtistLoadingBar.Visibility = Visibility.Visible;
-            ArtistSongsList.Visibility = Visibility.Collapsed;
-            ArtistProfileTitle.Text = channelName ?? "Unknown Artist";
-            ArtistProfileCover.Source = null;
-            UpdateFollowButton();
-            ArtistMonthlyListeners.Text = "";
-            ArtistSectionsControl.ItemsSource = null;
-            ArtistAboutSection.Visibility = Visibility.Collapsed;
-            ArtistAboutDescription.Text = "";
-            ArtistAboutListeners.Text = "";
-
-            List<YouTubeTrack> tracks = null;
-            List<ArtistAlbum> albums = null;
-            string subscriberCount = "";
-            string description = "";
-            string avatarUrl = "";
-
-            // When channelId is trusted (from Library/Search), browse directly first
-            if (trustChannelId && !string.IsNullOrEmpty(channelId))
+            int seq = ++_openArtistSeq;
+            try
             {
-                try
-                {
-                    var artistResult = await InnerTubeClient.BrowseArtistAsync(channelId);
-                    // Verify that the browsed artist name matches the requested channelName (prevent mismatched show/label channel hijacking)
-                    if (artistResult != null && !string.IsNullOrEmpty(artistResult.Name) && !string.IsNullOrEmpty(channelName))
-                    {
-                        if (!InnerTubeClient.IsArtistNameMatch(artistResult.Name, channelName))
-                        {
-                            // Mismatched channel! Purge poisoned cache and reject
-                            var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                            string ckId = "AvatarChId_" + channelName.ToLowerInvariant();
-                            string ckAv = "AvatarCache_" + channelName.ToLowerInvariant();
-                            if (localSettings.ContainsKey(ckId)) localSettings.Remove(ckId);
-                            if (localSettings.ContainsKey(ckAv)) localSettings.Remove(ckAv);
-
-                            artistResult = null;
-                        }
-                    }
-
-                    if (artistResult != null)
-                    {
-                        ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
-                    }
-                }
-                catch { }
-            }
-
-            // Search YouTube Music for artist using high-precision FindArtistAsync
-            if ((tracks == null || tracks.Count == 0) && !string.IsNullOrEmpty(channelName))
-            {
-                try
-                {
-                    var artistMatch = await InnerTubeClient.FindArtistAsync(channelName);
-                    if (artistMatch != null && !string.IsNullOrEmpty(artistMatch.ChannelId))
-                    {
-                        string ytmChannelId = artistMatch.ChannelId.Replace("CHANNEL:", "");
-                        _currentArtistChannelId = ytmChannelId;
-
-                        // Save verified channelId into cache
-                        var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                        localSettings["AvatarChId_" + channelName.ToLowerInvariant()] = ytmChannelId;
-                        if (!string.IsNullOrEmpty(artistMatch.ThumbnailUrl))
-                        {
-                            string av = GetArtistAvatar(artistMatch.ThumbnailUrl);
-                            if (!string.IsNullOrEmpty(av))
-                                localSettings["AvatarCache_" + channelName.ToLowerInvariant()] = av;
-                        }
-
-                        var artistResult = await InnerTubeClient.BrowseArtistAsync(ytmChannelId);
-                        ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
-                    }
-                }
-                catch { }
-            }
-
-            // Fallback to channelId browse if channelId was not trusted but passed
-            if ((tracks == null || tracks.Count == 0) && !string.IsNullOrEmpty(channelId) && !trustChannelId)
-            {
-                try
-                {
-                    var artistResult = await InnerTubeClient.BrowseArtistAsync(channelId);
-                    if (artistResult != null && !string.IsNullOrEmpty(artistResult.Name) && !string.IsNullOrEmpty(channelName))
-                    {
-                        if (!InnerTubeClient.IsArtistNameMatch(artistResult.Name, channelName))
-                            artistResult = null;
-                    }
-                    if (artistResult != null)
-                    {
-                        ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
-                    }
-                }
-                catch { }
-            }
-
-            // Final fallback — search songs
-            if (tracks == null || tracks.Count == 0)
-            {
-                string query = channelName ?? "";
-                tracks = await FetchMusicList(query, "", "songs");
-            }
-            
-            var list = new ObservableCollection<YouTubeTrack>();
-            if (tracks != null)
-            {
-                foreach(var t in tracks) 
-                {
-                    if (t.VideoId != null && t.VideoId.StartsWith("CHANNEL:")) continue;
-                    list.Add(t);
-                }
-                
-                if (list.Count > 0 && ArtistProfileCover.Source == null)
-                {
-                    try {
-                        var bmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
-                        bmp.DecodePixelWidth = Services.MemoryHelper.IsLowMemoryDevice ? 320 : 480;
-                        bmp.UriSource = new Uri(GetHighResThumbnail(list[0].ThumbnailUrl), UriKind.Absolute);
-                        ArtistProfileCover.Source = bmp;
-                    } catch {}
-                }
-
-                if (ArtistProfileTitle.Text == "Nghệ sĩ" || ArtistProfileTitle.Text == "Artist" || ArtistProfileTitle.Text == "Unknown Artist")
-                {
-                    var trackWithArtist = list.FirstOrDefault(t => !string.IsNullOrEmpty(t.ChannelName) && t.ChannelName != "Nghệ sĩ" && t.ChannelName != "Artist");
-                    if (trackWithArtist != null) ArtistProfileTitle.Text = trackWithArtist.ChannelName;
-                    else if (list.Count > 0 && !string.IsNullOrEmpty(list[0].ChannelName)) ArtistProfileTitle.Text = list[0].ChannelName;
-                }
-            }
-
-            // Re-check follow status now that artist name is resolved
-            UpdateFollowButton();
-
-            // Monthly listeners
-            if (!string.IsNullOrEmpty(subscriberCount))
-            {
-                ArtistMonthlyListeners.Text = subscriberCount + " followers";
-                ArtistAboutListeners.Text = subscriberCount;
-            }
-            else
-            {
+                Services.MemoryHelper.Mark("Artist");
+                LeaveImmersiveViewsForPage();
+                _isClosingArtistProfile = false;
+                BringPageToFront(ArtistProfileView);
+                _currentArtistChannelId = channelId;
+                _currentArtistAvatarUrl = "";
+                _isFollowingArtist = _youtubeSubscriptions.Any(s => s.ChannelId == channelId);
+                Services.MotionHelper.BeginSlideIn(ArtistProfileView, ArtistTransform, ArtistSlideInStoryboard, ArtistSlideOutStoryboard);
+                ArtistLoadingBar.Visibility = Visibility.Visible;
+                ArtistSongsList.ItemsSource = null;
+                ArtistProfileTitle.Text = channelName ?? "Unknown Artist";
+                ArtistProfileCover.Source = null;
+                UpdateFollowButton();
                 ArtistMonthlyListeners.Text = "";
-            }
+                ArtistSectionsControl.ItemsSource = null;
+                ArtistAboutSection.Visibility = Visibility.Collapsed;
+                ArtistAboutDescription.Text = "";
+                ArtistAboutListeners.Text = "";
 
-            ArtistSongsList.ItemsSource = list;
-            ArtistLoadingBar.Visibility = Visibility.Collapsed;
-            ArtistSongsList.Visibility = Visibility.Visible;
+                List<YouTubeTrack> tracks = null;
+                List<ArtistAlbum> albums = null;
+                string subscriberCount = "";
+                string description = "";
+                string avatarUrl = "";
 
-            // Sections carousel
-            if (albums != null && albums.Count > 0)
-            {
-                var groups = albums.GroupBy(a => a.SectionTitle)
-                                   .Select(g => new ArtistSectionGroup { Title = g.Key, Items = g.ToList() })
-                                   .ToList();
-                ArtistSectionsControl.ItemsSource = groups;
-            }
-
-            // About section
-            if (!string.IsNullOrEmpty(subscriberCount) || !string.IsNullOrEmpty(description))
-            {
-                ArtistAboutListeners.Text = !string.IsNullOrEmpty(subscriberCount) ? subscriberCount : "";
-                ArtistAboutDescription.Text = description;
-                // Use avatar or cover for about background
-                if (!string.IsNullOrEmpty(avatarUrl))
+                // When channelId is trusted (from Library/Search), browse directly first
+                if (trustChannelId && !string.IsNullOrEmpty(channelId))
                 {
-                    var aboutBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
-                    aboutBmp.DecodePixelWidth = 300;
-                    aboutBmp.UriSource = new Uri(GetHighResThumbnail(avatarUrl), UriKind.Absolute);
-                    ArtistAboutImage.ImageSource = aboutBmp;
-                }
-                ArtistAboutSection.Visibility = Visibility.Visible;
-            }
+                    try
+                    {
+                        var artistResult = await InnerTubeClient.BrowseArtistAsync(channelId);
+                        if (seq != _openArtistSeq || _isClosingArtistProfile || ArtistProfileView.Visibility != Visibility.Visible) return;
+                        // Verify that the browsed artist name matches the requested channelName (prevent mismatched show/label channel hijacking)
+                        if (artistResult != null && !string.IsNullOrEmpty(artistResult.Name) && !string.IsNullOrEmpty(channelName))
+                        {
+                            if (!InnerTubeClient.IsArtistNameMatch(artistResult.Name, channelName))
+                            {
+                                // Mismatched channel! Purge poisoned cache and reject
+                                var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                                string ckId = "AvatarChId_" + channelName.ToLowerInvariant();
+                                string ckAv = "AvatarCache_" + channelName.ToLowerInvariant();
+                                if (localSettings.ContainsKey(ckId)) localSettings.Remove(ckId);
+                                if (localSettings.ContainsKey(ckAv)) localSettings.Remove(ckAv);
 
-            // Check if already following (from local cache)
-            CheckFollowStatusLocal(channelId);
+                                artistResult = null;
+                            }
+                        }
+
+                        if (artistResult != null)
+                        {
+                            ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
+                        }
+                    }
+                    catch { }
+                }
+
+                // Search YouTube Music for artist using high-precision FindArtistAsync
+                if ((tracks == null || tracks.Count == 0) && !string.IsNullOrEmpty(channelName))
+                {
+                    try
+                    {
+                        var artistMatch = await InnerTubeClient.FindArtistAsync(channelName);
+                        if (seq != _openArtistSeq || _isClosingArtistProfile || ArtistProfileView.Visibility != Visibility.Visible) return;
+                        if (artistMatch != null && !string.IsNullOrEmpty(artistMatch.ChannelId))
+                        {
+                            string ytmChannelId = artistMatch.ChannelId.Replace("CHANNEL:", "");
+                            _currentArtistChannelId = ytmChannelId;
+
+                            // Save verified channelId into cache
+                            var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                            localSettings["AvatarChId_" + channelName.ToLowerInvariant()] = ytmChannelId;
+                            if (!string.IsNullOrEmpty(artistMatch.ThumbnailUrl))
+                            {
+                                string av = GetArtistAvatar(artistMatch.ThumbnailUrl);
+                                if (!string.IsNullOrEmpty(av))
+                                    localSettings["AvatarCache_" + channelName.ToLowerInvariant()] = av;
+                            }
+
+                            var artistResult = await InnerTubeClient.BrowseArtistAsync(ytmChannelId);
+                            if (seq != _openArtistSeq || _isClosingArtistProfile || ArtistProfileView.Visibility != Visibility.Visible) return;
+                            ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
+                        }
+                    }
+                    catch { }
+                }
+
+                // Fallback to channelId browse if channelId was not trusted but passed
+                if ((tracks == null || tracks.Count == 0) && !string.IsNullOrEmpty(channelId) && !trustChannelId)
+                {
+                    try
+                    {
+                        var artistResult = await InnerTubeClient.BrowseArtistAsync(channelId);
+                        if (seq != _openArtistSeq || _isClosingArtistProfile || ArtistProfileView.Visibility != Visibility.Visible) return;
+                        if (artistResult != null && !string.IsNullOrEmpty(artistResult.Name) && !string.IsNullOrEmpty(channelName))
+                        {
+                            if (!InnerTubeClient.IsArtistNameMatch(artistResult.Name, channelName))
+                                artistResult = null;
+                        }
+                        if (artistResult != null)
+                        {
+                            ApplyArtistProfileResult(artistResult, ref tracks, ref albums, ref subscriberCount, ref description, ref avatarUrl);
+                        }
+                    }
+                    catch { }
+                }
+
+                // Final fallback — search songs
+                if (tracks == null || tracks.Count == 0)
+                {
+                    string query = channelName ?? "";
+                    tracks = await FetchMusicList(query, "", "songs");
+                    if (seq != _openArtistSeq || _isClosingArtistProfile || ArtistProfileView.Visibility != Visibility.Visible) return;
+                }
+
+                var list = new ObservableCollection<YouTubeTrack>();
+                if (tracks != null)
+                {
+                    foreach (var t in tracks)
+                    {
+                        if (t.VideoId != null && t.VideoId.StartsWith("CHANNEL:")) continue;
+                        list.Add(t);
+                    }
+
+                    if (list.Count > 0 && ArtistProfileCover.Source == null)
+                    {
+                        try
+                        {
+                            var bmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
+                            bmp.DecodePixelWidth = Services.MemoryHelper.IsLowMemoryDevice ? 320 : 480;
+                            bmp.UriSource = new Uri(GetHighResThumbnail(list[0].ThumbnailUrl), UriKind.Absolute);
+                            ArtistProfileCover.Source = bmp;
+                        }
+                        catch { }
+                    }
+
+                    if (ArtistProfileTitle.Text == "Nghệ sĩ" || ArtistProfileTitle.Text == "Artist" || ArtistProfileTitle.Text == "Unknown Artist")
+                    {
+                        var trackWithArtist = list.FirstOrDefault(t => !string.IsNullOrEmpty(t.ChannelName) && t.ChannelName != "Nghệ sĩ" && t.ChannelName != "Artist");
+                        if (trackWithArtist != null) ArtistProfileTitle.Text = trackWithArtist.ChannelName;
+                        else if (list.Count > 0 && !string.IsNullOrEmpty(list[0].ChannelName)) ArtistProfileTitle.Text = list[0].ChannelName;
+                    }
+                }
+
+                // Re-check follow status now that artist name is resolved
+                UpdateFollowButton();
+
+                // Monthly listeners
+                if (!string.IsNullOrEmpty(subscriberCount))
+                {
+                    ArtistMonthlyListeners.Text = subscriberCount + " followers";
+                    ArtistAboutListeners.Text = subscriberCount;
+                }
+                else
+                {
+                    ArtistMonthlyListeners.Text = "";
+                }
+
+                ArtistSongsList.ItemsSource = list;
+                ArtistLoadingBar.Visibility = Visibility.Collapsed;
+                ArtistSongsList.Visibility = Visibility.Visible;
+
+                // Sections carousel
+                if (albums != null && albums.Count > 0)
+                {
+                    var groups = albums.GroupBy(a => a.SectionTitle)
+                                       .Select(g => new ArtistSectionGroup { Title = g.Key, Items = g.ToList() })
+                                       .ToList();
+                    ArtistSectionsControl.ItemsSource = groups;
+                }
+
+                // About section
+                if (!string.IsNullOrEmpty(subscriberCount) || !string.IsNullOrEmpty(description))
+                {
+                    ArtistAboutListeners.Text = !string.IsNullOrEmpty(subscriberCount) ? subscriberCount : "";
+                    ArtistAboutDescription.Text = description;
+                    // Use avatar or cover for about background
+                    if (!string.IsNullOrEmpty(avatarUrl))
+                    {
+                        var aboutBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
+                        aboutBmp.DecodePixelWidth = 300;
+                        aboutBmp.UriSource = new Uri(GetHighResThumbnail(avatarUrl), UriKind.Absolute);
+                        ArtistAboutImage.ImageSource = aboutBmp;
+                    }
+                    ArtistAboutSection.Visibility = Visibility.Visible;
+                }
+
+                // Check if already following (from local cache)
+                CheckFollowStatusLocal(channelId);
+            }
+            catch
+            {
+                ArtistLoadingBar.Visibility = Visibility.Collapsed;
+            }
         }
 
         private void CheckFollowStatusLocal(string channelId)

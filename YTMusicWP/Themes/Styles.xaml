@@ -193,8 +193,8 @@
     </Style>
 
     <Style x:Key="RoundFloatingButtonStyle" TargetType="Button">
-        <Setter Property="Width" Value="40"/>
-        <Setter Property="Height" Value="40"/>
+        <Setter Property="Width" Value="38"/>
+        <Setter Property="Height" Value="38"/>
         <Setter Property="MinHeight" Value="0"/>
         <Setter Property="MinWidth" Value="0"/>
         <Setter Property="Background" Value="{StaticResource ScrimButtonBrush}"/>
@@ -239,7 +239,7 @@
                                 </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
-                        <Border x:Name="CircleBorder" Background="{TemplateBinding Background}" CornerRadius="20" Width="40" Height="40">
+                        <Border x:Name="CircleBorder" Background="{TemplateBinding Background}" CornerRadius="19" Width="38" Height="38">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
@@ -360,22 +360,23 @@
     <Style x:Key="AppleMusicSliderStyle" TargetType="Slider">
         <Setter Property="Background" Value="#42FFFFFF"/>
         <Setter Property="Foreground" Value="#EBFFFFFF"/>
+        <Setter Property="MinHeight" Value="18"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
-                    <Grid Margin="0,10" Background="Transparent">
-                        <Grid x:Name="HorizontalTemplate" Margin="0,0">
+                    <Grid Height="18" Background="Transparent">
+                        <Grid x:Name="HorizontalTemplate" Margin="0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="7" Fill="{TemplateBinding Background}" VerticalAlignment="Center" RadiusX="4" RadiusY="4"/>
-                            <Rectangle x:Name="HorizontalDecreaseRect" Grid.Column="0" Height="7" Fill="{TemplateBinding Foreground}" VerticalAlignment="Center" RadiusX="4" RadiusY="4"/>
+                            <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="8.4" Fill="{TemplateBinding Background}" VerticalAlignment="Center" RadiusX="4.2" RadiusY="4.2"/>
+                            <Rectangle x:Name="HorizontalDecreaseRect" Grid.Column="0" Height="8.4" Fill="{TemplateBinding Foreground}" VerticalAlignment="Center" RadiusX="4.2" RadiusY="4.2"/>
                             <Thumb x:Name="HorizontalThumb" Grid.Column="1" Margin="-1,0,-1,0" Padding="0">
                                 <Thumb.Template>
                                     <ControlTemplate TargetType="Thumb">
-                                        <Grid Background="Transparent" Width="2" Height="28"/>
+                                        <Grid Background="Transparent" Width="2" Height="18"/>
                                     </ControlTemplate>
                                 </Thumb.Template>
                             </Thumb>

@@ -17,15 +17,19 @@ namespace YTMusicWP
     {
         private bool _isApplyingRemoteAction;
         private bool _isBufferingRemoteTrack;
+        private int _remoteTrackSeq;
         private bool _pendingRemotePlay;
         private long _pendingRemotePosition;
         private string _lastRemoteTrackId;
         private string _shareRoomCode;
+        private bool _wasInRoomAsHost;
 
         private static readonly SolidColorBrush _ltDotGreenBrush = new SolidColorBrush(Color.FromArgb(255, 29, 185, 84));
         private static readonly SolidColorBrush _ltDotAmberBrush = new SolidColorBrush(Color.FromArgb(255, 255, 170, 0));
         private static readonly SolidColorBrush _ltDotRedBrush = new SolidColorBrush(Color.FromArgb(255, 255, 59, 48));
         private static readonly SolidColorBrush _ltDotGreyBrush = new SolidColorBrush(Color.FromArgb(255, 128, 128, 128));
+        private static readonly SolidColorBrush _ltCodeActiveBrush = new SolidColorBrush(Color.FromArgb(255, 29, 185, 84));
+        private static readonly SolidColorBrush _ltCodeIdleBrush = new SolidColorBrush(Color.FromArgb(255, 45, 45, 45));
 
         private void InitializeListenTogether()
         {
@@ -77,11 +81,25 @@ namespace YTMusicWP
         private void UpdateListenTogetherUI()
         {
             var mgr = ListenTogetherManager.Instance;
+            bool inRoomAsHost = mgr.InRoom && mgr.IsHost;
+            if (inRoomAsHost && !_wasInRoomAsHost && currentTrack != null)
+            {
+                _wasInRoomAsHost = true;
+                OnTrackStartedAsHost(currentTrack);
+            }
+            else if (!inRoomAsHost)
+            {
+                _wasInRoomAsHost = false;
+            }
 
-            // 1. Top bar indicator dot
+            // 1. Top bar indicator dot + Apple Music Dock capsule segment highlight
             if (ListenTogetherActiveDot != null)
             {
                 ListenTogetherActiveDot.Visibility = mgr.InRoom ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (_isAppleMusicStyle)
+            {
+                UpdateDockActiveState(NowPlayingPivot != null && NowPlayingPivot.SelectedIndex > 0 ? NowPlayingPivot.SelectedIndex : -1);
             }
 
             if (ListenTogetherView == null || ListenTogetherView.Visibility != Visibility.Visible) return;
@@ -236,49 +254,61 @@ namespace YTMusicWP
 
         private async void LtCreateRoom_Click(object sender, RoutedEventArgs e)
         {
-            string name = ListenTogetherView.LtDisplayNameBox.Text.Trim();
-            if (string.IsNullOrEmpty(name))
+            try
             {
-                ShowToast(Services.Loc.T("Toast_EnterDisplayName", "Please enter a display name"));
-                return;
-            }
+                string name = ListenTogetherView.LtDisplayNameBox.Text.Trim();
+                if (string.IsNullOrEmpty(name))
+                {
+                    ShowToast(Services.Loc.T("Toast_EnterDisplayName", "Please enter a display name"));
+                    return;
+                }
 
-            var mgr = ListenTogetherManager.Instance;
-            if (mgr.Connection != ConnectionState.Connected)
-            {
-                await mgr.ConnectAsync();
+                var mgr = ListenTogetherManager.Instance;
+                if (mgr.Connection != ConnectionState.Connected)
+                {
+                    await mgr.ConnectAsync();
+                }
+                if (mgr.Connection != ConnectionState.Connected)
+                {
+                    ShowToast(mgr.ErrorMessage ?? "Could not connect to server");
+                    return;
+                }
+                await mgr.CreateRoomAsync(name);
             }
-            await mgr.CreateRoomAsync(name);
-
-            // If a track is already playing locally, publish it as initial state
-            if (currentTrack != null)
-            {
-                OnTrackStartedAsHost(currentTrack);
-            }
+            catch { }
         }
 
         private async void LtJoinRoom_Click(object sender, RoutedEventArgs e)
         {
-            string name = ListenTogetherView.LtDisplayNameBox.Text.Trim();
-            if (string.IsNullOrEmpty(name))
+            try
             {
-                ShowToast(Services.Loc.T("Toast_EnterDisplayName", "Please enter a display name"));
-                return;
-            }
+                string name = ListenTogetherView.LtDisplayNameBox.Text.Trim();
+                if (string.IsNullOrEmpty(name))
+                {
+                    ShowToast(Services.Loc.T("Toast_EnterDisplayName", "Please enter a display name"));
+                    return;
+                }
 
-            string code = GetEnteredRoomCode().Trim().ToUpper();
-            if (code.Length != 8)
-            {
-                ShowToast(Services.Loc.T("Toast_RoomCode8Chars", "Room code must be 8 characters"));
-                return;
-            }
+                string code = GetEnteredRoomCode().Trim().ToUpper();
+                if (code.Length != 8)
+                {
+                    ShowToast(Services.Loc.T("Toast_RoomCode8Chars", "Room code must be 8 characters"));
+                    return;
+                }
 
-            var mgr = ListenTogetherManager.Instance;
-            if (mgr.Connection != ConnectionState.Connected)
-            {
-                await mgr.ConnectAsync();
+                var mgr = ListenTogetherManager.Instance;
+                if (mgr.Connection != ConnectionState.Connected)
+                {
+                    await mgr.ConnectAsync();
+                }
+                if (mgr.Connection != ConnectionState.Connected)
+                {
+                    ShowToast(mgr.ErrorMessage ?? "Could not connect to server");
+                    return;
+                }
+                await mgr.JoinRoomAsync(code, name);
             }
-            await mgr.JoinRoomAsync(code, name);
+            catch { }
         }
 
         private void LtCancelJoin_Click(object sender, RoutedEventArgs e)
@@ -388,7 +418,7 @@ namespace YTMusicWP
                 if (borders[i] != null)
                 {
                     bool isCurrentCaret = (i == text.Length);
-                    borders[i].BorderBrush = isCurrentCaret ? new SolidColorBrush(Color.FromArgb(255, 29, 185, 84)) : new SolidColorBrush(Color.FromArgb(255, 45, 45, 45));
+                    borders[i].BorderBrush = isCurrentCaret ? _ltCodeActiveBrush : _ltCodeIdleBrush;
                 }
             }
         }
@@ -447,7 +477,9 @@ namespace YTMusicWP
                     Thumbnail = GetHighResListenTogetherThumbnail(track.ThumbnailUrl, track.VideoId)
                 };
 
-                var queue = currentQueueTracks.Take(50).Select(t => new TrackInfo
+                int startIdx = FindTrackIndex(currentQueueTracks, track);
+                var queueSource = startIdx > 0 ? currentQueueTracks.Skip(startIdx) : currentQueueTracks;
+                var queue = queueSource.Take(50).Select(t => new TrackInfo
                 {
                     Id = t.VideoId,
                     Title = t.Title ?? "",
@@ -456,7 +488,9 @@ namespace YTMusicWP
                 }).ToList();
 
                 await mgr.SendPlaybackActionAsync(PlaybackActions.ChangeTrack, track.VideoId, 0, trackInfo, queue, "Queue");
-                await mgr.SendPlaybackActionAsync(PlaybackActions.Play, "", (long)_appMediaPlayer.Position.TotalMilliseconds, null);
+                long startPosMs = 0;
+                try { if (_appMediaPlayer != null) startPosMs = Math.Max(0L, (long)_appMediaPlayer.Position.TotalMilliseconds); } catch { }
+                await mgr.SendPlaybackActionAsync(PlaybackActions.Play, "", startPosMs, null);
             }
             catch (Exception ex)
             {
@@ -752,6 +786,7 @@ namespace YTMusicWP
         {
             if (remoteTrack == null || string.IsNullOrEmpty(remoteTrack.Id)) return;
 
+            int mySeq = ++_remoteTrackSeq;
             var mgr = ListenTogetherManager.Instance;
             _isBufferingRemoteTrack = true;
             _pendingRemotePlay = mgr.IsPlaying;
@@ -815,8 +850,8 @@ namespace YTMusicWP
                 }
 
                 bool isFav = favoriteTracks.Any(t => t.VideoId == ytTrack.VideoId);
-                BigHeartBtn.Content = isFav ? "♥" : "♡";
-                BigHeartBtn.Foreground = isFav ? _greenBrush : _whiteBrush;
+                try { Windows.Storage.ApplicationData.Current.LocalSettings.Values["CurrentTrackIsFavorite"] = isFav; } catch { }
+                UpdateHeartButtonsUI(isFav);
 
                 var ignoredLyrics = UpdateLyricsAsync(ytTrack.Title, ytTrack.ChannelName);
                 UpdateNowPlayingGradient(ytTrack.Title, ytTrack.ChannelName, ytTrack.ThumbnailUrl);
@@ -838,6 +873,8 @@ namespace YTMusicWP
                 {
                     Debug.WriteLine("[ListenTogether] ResolveStreamUrlAsync error: " + ex.Message);
                 }
+
+                if (mySeq != _remoteTrackSeq || !mgr.InRoom) return;
 
                 // 4. Prepare IPC slice for BackgroundTask (capped to 100 items around current)
                 var activeList = currentQueueTracks;
@@ -890,6 +927,7 @@ namespace YTMusicWP
                     { "StartPaused", shouldStartPaused }
                 };
 
+                EnsureBackgroundPlayer();
                 try
                 {
                     BackgroundMediaPlayer.SendMessageToBackground(message);
@@ -903,12 +941,14 @@ namespace YTMusicWP
 
                 // 5. Notify server that buffer is ready
                 await mgr.ReportBufferReadyAsync(remoteTrack.Id);
+                if (mySeq != _remoteTrackSeq || !mgr.InRoom) return;
                 _isBufferingRemoteTrack = false;
 
                 // 6. If playback should now be running
                 if (_pendingRemotePlay || mgr.IsPlaying)
                 {
                     await Task.Delay(250);
+                    if (mySeq != _remoteTrackSeq || !mgr.InRoom) return;
                     try
                     {
                         if (_pendingRemotePosition > 0)
@@ -931,11 +971,15 @@ namespace YTMusicWP
             catch (Exception ex)
             {
                 Debug.WriteLine("[ListenTogether] PlayRemoteTrack error: " + ex.Message);
-                _isBufferingRemoteTrack = false;
+                if (mySeq == _remoteTrackSeq) _isBufferingRemoteTrack = false;
             }
             finally
             {
-                _isApplyingRemoteAction = false;
+                if (mySeq == _remoteTrackSeq)
+                {
+                    _isBufferingRemoteTrack = false;
+                    _isApplyingRemoteAction = false;
+                }
             }
         }
 

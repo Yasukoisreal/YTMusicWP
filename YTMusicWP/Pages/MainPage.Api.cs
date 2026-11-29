@@ -234,24 +234,29 @@ namespace YTMusicWP
         {
             if (string.IsNullOrEmpty(url)) return "ms-appx:///Assets/Logo.scale-240.png";
 
+            bool isLowMem = Services.MemoryHelper.IsLowMemoryDevice;
+
             if (url.Contains("googleusercontent.com") || url.Contains("ggpht.com"))
             {
+                string sizeParam = isLowMem ? "=w360-h360-c-l90-rj" : "=w500-h500-c-l90-rj";
                 int eqIdx = url.LastIndexOf("=");
                 if (eqIdx > 0)
-                    return url.Substring(0, eqIdx) + "=w500-h500-c-l90-rj";
-                return url + "=w500-h500-c-l90-rj";
+                    return url.Substring(0, eqIdx) + sizeParam;
+                return url + sizeParam;
             }
 
             if (url.Contains("ytimg.com") || url.Contains("img.youtube.com"))
             {
+                string thumbName = isLowMem ? "hqdefault.jpg" : "maxresdefault.jpg";
                 string vidId = ExtractYouTubeVideoId(url);
                 if (!string.IsNullOrEmpty(vidId))
                 {
-                    return "https://i.ytimg.com/vi/" + vidId + "/maxresdefault.jpg";
+                    return "https://i.ytimg.com/vi/" + vidId + "/" + thumbName;
                 }
-                if (url.Contains("hqdefault.jpg")) return url.Replace("hqdefault.jpg", "maxresdefault.jpg");
-                if (url.Contains("sddefault.jpg")) return url.Replace("sddefault.jpg", "maxresdefault.jpg");
-                if (url.Contains("mqdefault.jpg")) return url.Replace("mqdefault.jpg", "maxresdefault.jpg");
+                if (url.Contains("maxresdefault.jpg") && isLowMem) return url.Replace("maxresdefault.jpg", thumbName);
+                if (url.Contains("hqdefault.jpg") && !isLowMem) return url.Replace("hqdefault.jpg", thumbName);
+                if (url.Contains("sddefault.jpg")) return url.Replace("sddefault.jpg", thumbName);
+                if (url.Contains("mqdefault.jpg")) return url.Replace("mqdefault.jpg", thumbName);
             }
 
             return url;

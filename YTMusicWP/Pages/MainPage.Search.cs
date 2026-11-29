@@ -42,46 +42,57 @@ namespace YTMusicWP
         private SearchCardItem _lastSearchCard;
         private List<SearchChipItem> _lastSearchChips;
 
+        private int _searchSeq = 0;
+
         private async void ExecuteSearch(string query)
         {
-            SearchLoading.Visibility = Visibility.Visible;
-            DefaultSearchUI.Visibility = Visibility.Collapsed;
-
-            SearchSongList.Visibility = Visibility.Visible;
-            SearchSongList.ItemsSource = null;
-            searchResults.Clear();
-            if (TopResultCard != null) TopResultCard.Visibility = Visibility.Collapsed;
-            if (SearchFilterScrollViewer != null) SearchFilterScrollViewer.Visibility = Visibility.Visible;
-
-            var tracks = await FetchMusicList(query, "", searchFilter: _currentSearchFilterParams);
-
-            if (tracks != null && tracks.Count > 0)
+            int seq = ++_searchSeq;
+            try
             {
-                foreach (var t in tracks) searchResults.Add(t);
+                SearchLoading.Visibility = Visibility.Visible;
+                DefaultSearchUI.Visibility = Visibility.Collapsed;
+
+                SearchSongList.Visibility = Visibility.Visible;
+                SearchSongList.ItemsSource = null;
+                searchResults.Clear();
+                if (TopResultCard != null) TopResultCard.Visibility = Visibility.Collapsed;
+                if (SearchFilterScrollViewer != null) SearchFilterScrollViewer.Visibility = Visibility.Visible;
+
+                var tracks = await FetchMusicList(query, "", searchFilter: _currentSearchFilterParams);
+                if (seq != _searchSeq || DefaultSearchUI.Visibility == Visibility.Visible) return;
+
+                if (tracks != null && tracks.Count > 0)
+                {
+                    foreach (var t in tracks) searchResults.Add(t);
+                }
+                else if (_lastSearchCard == null)
+                {
+                    ShowToast(Services.Loc.T("Toast_NoResults", "No results found."));
+                }
+
+                // Populate Top Result Card
+                PopulateTopResultCard(_lastSearchCard);
+
+                // Sync Search Filter Chips from API
+                UpdateSearchChips(_lastSearchChips);
+
+                SearchSongList.ItemsSource = searchResults;
+                SearchLoading.Visibility = Visibility.Collapsed;
+
+                System.Diagnostics.Debug.WriteLine("[Search] Results: " + searchResults.Count + ", Card: " + (_lastSearchCard != null ? _lastSearchCard.Title : "none") + ", NextToken: " + (_nextSearchToken ?? "null"));
+
+                // Attach ScrollViewer AFTER data loaded and layout updated
+                SearchSongList.UpdateLayout();
+                AttachSearchScrollViewer();
+
+                // Fresh results fade in while rising into place
+                if (SearchSongList.Visibility == Visibility.Visible)
+                    Services.MotionHelper.FadeIn(SearchSongList, Services.MotionHelper.EnterMs, 24);
             }
-            else if (_lastSearchCard == null)
+            catch
             {
-                ShowToast(Services.Loc.T("Toast_NoResults", "No results found."));
+                SearchLoading.Visibility = Visibility.Collapsed;
             }
-
-            // Populate Top Result Card
-            PopulateTopResultCard(_lastSearchCard);
-
-            // Sync Search Filter Chips from API
-            UpdateSearchChips(_lastSearchChips);
-
-            SearchSongList.ItemsSource = searchResults;
-            SearchLoading.Visibility = Visibility.Collapsed;
-
-            System.Diagnostics.Debug.WriteLine("[Search] Results: " + searchResults.Count + ", Card: " + (_lastSearchCard != null ? _lastSearchCard.Title : "none") + ", NextToken: " + (_nextSearchToken ?? "null"));
-
-            // Attach ScrollViewer AFTER data loaded and layout updated
-            SearchSongList.UpdateLayout();
-            AttachSearchScrollViewer();
-
-            // Fresh results fade in while rising into place
-            if (SearchSongList.Visibility == Visibility.Visible)
-                Services.MotionHelper.FadeIn(SearchSongList, Services.MotionHelper.EnterMs, 24);
         }
 
         private void AttachSearchScrollViewer()
@@ -693,7 +704,7 @@ namespace YTMusicWP
 
         public async void EnsureMoodsAndGenresLoaded()
         {
-            if (_moodsLoaded && SearchMoodSectionsControl != null && SearchMoodSectionsControl.ItemsSource != null && _loadedMoodsLanguage == InnerTubeClient.CurrentLanguage)
+            if (_moodsLoaded && SearchMoodsCvs != null && SearchMoodsCvs.Source != null && _loadedMoodsLanguage == InnerTubeClient.CurrentLanguage)
             {
                 return;
             }
@@ -703,9 +714,9 @@ namespace YTMusicWP
                 var sections = await InnerTubeClient.BrowseMoodsAndGenresAsync();
                 if (sections != null && sections.Count > 0)
                 {
-                    if (SearchMoodSectionsControl != null)
+                    if (SearchMoodsCvs != null)
                     {
-                        SearchMoodSectionsControl.ItemsSource = sections;
+                        SearchMoodsCvs.Source = sections;
                     }
                     _moodsLoaded = true;
                     _loadedMoodsLanguage = InnerTubeClient.CurrentLanguage;
@@ -780,7 +791,7 @@ namespace YTMusicWP
                 var wrapGrid = gv.ItemsPanelRoot as ItemsWrapGrid;
                 if (wrapGrid != null)
                 {
-                    double halfWidth = Math.Floor(e.NewSize.Width / 2.0);
+                    double halfWidth = Math.Floor((e.NewSize.Width - 20.0) / 2.0);
                     if (halfWidth > 60)
                     {
                         wrapGrid.ItemWidth = halfWidth;

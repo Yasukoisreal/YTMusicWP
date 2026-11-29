@@ -207,7 +207,7 @@ namespace YTMusicWP
         private ObservableCollection<LyricLine> currentLyrics = new ObservableCollection<LyricLine>();
         private int currentLyricIndex = -1;
 
-        private int _lyricFontSize = 22;
+        private int _lyricFontSize = 28;
 
         private DispatcherTimer _typingTimer = new DispatcherTimer();
         private YouTubeTrack currentTrack = null;
@@ -586,6 +586,7 @@ namespace YTMusicWP
                     _bgTimer.Dispose();
                     _bgTimer = null;
                 }
+                _positionTimerRunning = false;
                 BackgroundMediaPlayer.MessageReceivedFromBackground -= BackgroundMediaPlayer_MessageReceivedFromBackground;
                 _appMediaPlayer.CurrentStateChanged -= BackgroundMediaPlayer_CurrentStateChanged;
                 NetworkInformation.NetworkStatusChanged -= NetworkInformation_NetworkStatusChanged;
@@ -611,9 +612,8 @@ namespace YTMusicWP
                 {
                     UpdateGreetingText();
 
-                    // FIX: Làm mới lại liên kết với OS Player khi bị ngắt kết nối do ngủ đông
-                    _appMediaPlayer = BackgroundMediaPlayer.Current;
-                    _playerDisconnected = false;
+                    // Reconnect safely using EnsureBackgroundPlayer() in case OS killed the audio task while suspended
+                    EnsureBackgroundPlayer();
                     Services.MemoryHelper.Mark("Resumed");
                     _isSliderManipulating = false; // Mở khóa thanh tua nhạc nếu bị kẹt
 
@@ -641,15 +641,15 @@ namespace YTMusicWP
                     {
                         var ignoredSync = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance.RequestSyncAsync();
                     }
+
+                    // The Samples video was released on suspend: reload the clip that was on screen
+                    if (_shortsIsOpen) ResumeSampleVideoAfterSuspend();
+                    UpdateAnimatedArtwork();
+
+                    await FlushPendingHistoryAsync();
+                    ScrobblePendingLastFm();
                 }
                 catch { }
-
-                // The Samples video was released on suspend: reload the clip that was on screen
-                if (_shortsIsOpen) ResumeSampleVideoAfterSuspend();
-                UpdateAnimatedArtwork();
-
-                await FlushPendingHistoryAsync();
-                ScrobblePendingLastFm();
             });
         }
 
@@ -777,88 +777,91 @@ namespace YTMusicWP
         {
             base.OnNavigatedTo(e);
 
-            // Wait for startup splash animation to finish or user tap to skip
-            // Ensures 100% smooth 30fps animation without CPU/Disk/Network contention
-            if (_splashReadyTcs != null)
+            try
             {
-                await _splashReadyTcs.Task;
-            }
-
-            var ignoredClean = CleanTempStreamsInternalAsync();
-            var ignoredDl = CleanStaleDownloadsAsync();
-
-            await YTMusicWP.Services.DatabaseHelper.InitializeAsync();
-
-            // Set InnerTube region & language from settings (affects all API calls)
-            string region = "US";
-            if (ApplicationData.Current.LocalSettings.Values.ContainsKey("TrendingRegion"))
-                region = ApplicationData.Current.LocalSettings.Values["TrendingRegion"].ToString();
-            else
-                region = DetectOsRegion();
-            InnerTubeClient.SetRegion(region);
-
-            string lang = "AUTO";
-            if (ApplicationData.Current.LocalSettings.Values.ContainsKey("AppLanguage"))
-                lang = ApplicationData.Current.LocalSettings.Values["AppLanguage"].ToString();
-
-            if (lang == "AUTO")
-                InnerTubeClient.SetLanguage(AutoContentLanguage(region));
-            else
-                InnerTubeClient.SetLanguage(lang);
-
-            // Cookie auth is now loaded in the constructor
-
-            DataTransferManager.GetForCurrentView().DataRequested += MainPage_DataRequested;
-
-            await FlushPendingHistoryAsync();
-
-            // [OPT-8] Parallel file I/O — independent operations run concurrently
-            await Task.WhenAll(LoadFavoritesAsync(), LoadHistoryAsync(), LoadPlaylistsAsync(),
-                LoadYouTubePlaylistsCacheAsync(), LoadYouTubeSubscriptionsCacheAsync());
-            await LoadDownloadsAsync(); // depends on filesystem scan, runs after
-
-            SyncBackgroundPlayer();
-            await ProcessPendingActionsAndSyncModesAsync();
-
-            if (!IsInternetAvailable())
-            {
-                ShowToast(Services.Loc.T("Toast_OfflineMode", "Offline Mode. Play downloads in Library."));
-            }
-            else
-            {
-                _startupSettleFrom = DateTime.UtcNow;
-                if (homeTracks.Count == 0)
+                // Wait for startup splash animation to finish or user tap to skip
+                // Ensures 100% smooth 30fps animation without CPU/Disk/Network contention
+                if (_splashReadyTcs != null)
                 {
-                    // Fire-and-forget Home network loading so it runs in parallel with UI/Disk
-                    var ignored = LoadHomeRecommendations();
+                    await _splashReadyTcs.Task;
                 }
 
-                // Everything below is invisible on the Home screen, yet it used to start together with the first Home
-                // render: the library sync pushing lists into the UI, thumbnail lookups, smart downloads writing files.
-                // On a dual-core 512 MB phone that made Home freeze / stutter for a while before it could scroll.
-                // Auto-sync YouTube data in background if logged in
-                AfterStartupSettles(5000, AutoSyncYouTubeAsync);
+                var ignoredDl = CleanStaleDownloadsAsync();
 
-                // Upgrade old 16:9 thumbnails in favorites to genuine 1:1 YTM square album art
-                AfterStartupSettles(10000, () => { var _ = UpgradeCachedThumbnailsAsync(); });
+                await YTMusicWP.Services.DatabaseHelper.InitializeAsync();
 
-                // Trigger smart downloads on Wi-Fi if enabled
-                AfterStartupSettles(25000, () =>
+                // Set InnerTube region & language from settings (affects all API calls)
+                string region = "US";
+                if (ApplicationData.Current.LocalSettings.Values.ContainsKey("TrendingRegion"))
+                    region = ApplicationData.Current.LocalSettings.Values["TrendingRegion"].ToString();
+                else
+                    region = DetectOsRegion();
+                InnerTubeClient.SetRegion(region);
+
+                string lang = "AUTO";
+                if (ApplicationData.Current.LocalSettings.Values.ContainsKey("AppLanguage"))
+                    lang = ApplicationData.Current.LocalSettings.Values["AppLanguage"].ToString();
+
+                if (lang == "AUTO")
+                    InnerTubeClient.SetLanguage(AutoContentLanguage(region));
+                else
+                    InnerTubeClient.SetLanguage(lang);
+
+                // Cookie auth is now loaded in the constructor
+
+                DataTransferManager.GetForCurrentView().DataRequested += MainPage_DataRequested;
+
+                await FlushPendingHistoryAsync();
+
+                // [OPT-8] Parallel file I/O — independent operations run concurrently
+                await Task.WhenAll(LoadFavoritesAsync(), LoadHistoryAsync(), LoadPlaylistsAsync(),
+                    LoadYouTubePlaylistsCacheAsync(), LoadYouTubeSubscriptionsCacheAsync());
+                await LoadDownloadsAsync(); // depends on filesystem scan, runs after
+
+                SyncBackgroundPlayer();
+                await ProcessPendingActionsAndSyncModesAsync();
+
+                if (!IsInternetAvailable())
                 {
-                    if (IsWifiConnected()) { var ignoredSmart = TriggerSmartDownloadsAsync(); }
-                });
+                    ShowToast(Services.Loc.T("Toast_OfflineMode", "Offline Mode. Play downloads in Library."));
+                }
+                else
+                {
+                    _startupSettleFrom = DateTime.UtcNow;
+                    if (homeTracks.Count == 0)
+                    {
+                        // Fire-and-forget Home network loading so it runs in parallel with UI/Disk
+                        var ignored = LoadHomeRecommendations();
+                    }
 
-                // Plays logged while the app was closed go to Last.fm; new releases of followed artists show on Home
-                AfterStartupSettles(15000, ScrobblePendingLastFm);
-                AfterStartupSettles(20000, CheckNewReleasesAsync);
-            }
+                    // Everything below is invisible on the Home screen, yet it used to start together with the first Home
+                    // render: the library sync pushing lists into the UI, thumbnail lookups, smart downloads writing files.
+                    // On a dual-core 512 MB phone that made Home freeze / stutter for a while before it could scroll.
+                    // Auto-sync YouTube data in background if logged in
+                    AfterStartupSettles(5000, AutoSyncYouTubeAsync);
 
-            // Handle Secondary Tile deep link
-            string args = e.Parameter as string;
-            if (!string.IsNullOrEmpty(args))
-            {
-                HandleTileDeepLink(args);
+                    // Upgrade old 16:9 thumbnails in favorites to genuine 1:1 YTM square album art
+                    AfterStartupSettles(10000, () => { var _ = UpgradeCachedThumbnailsAsync(); });
+
+                    // Trigger smart downloads on Wi-Fi if enabled
+                    AfterStartupSettles(25000, () =>
+                    {
+                        if (IsWifiConnected()) { var ignoredSmart = TriggerSmartDownloadsAsync(); }
+                    });
+
+                    // Plays logged while the app was closed go to Last.fm; new releases of followed artists show on Home
+                    AfterStartupSettles(15000, ScrobblePendingLastFm);
+                    AfterStartupSettles(20000, CheckNewReleasesAsync);
+                }
+
+                // Handle Secondary Tile deep link
+                string args = e.Parameter as string;
+                if (!string.IsNullOrEmpty(args))
+                {
+                    HandleTileDeepLink(args);
+                }
             }
+            catch { }
         }
 
         public void HandleTileDeepLink(string args)
@@ -866,34 +869,38 @@ namespace YTMusicWP
             if (string.IsNullOrEmpty(args)) return;
             var _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
             {
-                await Task.Delay(350); // Ensure collections are populated
-                if (args == "playlist:liked" || args == "favorites")
+                try
                 {
-                    SwitchTab(2); // Library tab
-                    OpenLikedSongsView();
-                }
-                else if (args.StartsWith("ytplaylist:"))
-                {
-                    SwitchTab(2);
-                    string ytplId = args.Substring("ytplaylist:".Length);
-                    var ytpl = _youtubeUserPlaylists.FirstOrDefault(p => p.PlaylistId == ytplId);
-                    OpenYouTubePlaylist(ytplId, ytpl != null ? ytpl.Title : "Playlist", ytpl != null ? ytpl.ThumbnailUrl : null);
-                }
-                else if (args.StartsWith("playlist:"))
-                {
-                    SwitchTab(2);
-                    string plName = args.Substring("playlist:".Length);
-                    var pl = userPlaylists.FirstOrDefault(p => p.Name == plName);
-                    if (pl != null)
+                    await Task.Delay(350); // Ensure collections are populated
+                    if (args == "playlist:liked" || args == "favorites")
                     {
-                        OpenUserPlaylist(pl);
+                        SwitchTab(2); // Library tab
+                        OpenLikedSongsView();
+                    }
+                    else if (args.StartsWith("ytplaylist:"))
+                    {
+                        SwitchTab(2);
+                        string ytplId = args.Substring("ytplaylist:".Length);
+                        var ytpl = _youtubeUserPlaylists.FirstOrDefault(p => p.PlaylistId == ytplId);
+                        OpenYouTubePlaylist(ytplId, ytpl != null ? ytpl.Title : "Playlist", ytpl != null ? ytpl.ThumbnailUrl : null);
+                    }
+                    else if (args.StartsWith("playlist:"))
+                    {
+                        SwitchTab(2);
+                        string plName = args.Substring("playlist:".Length);
+                        var pl = userPlaylists.FirstOrDefault(p => p.Name == plName);
+                        if (pl != null)
+                        {
+                            OpenUserPlaylist(pl);
+                        }
+                    }
+                    else if (args.StartsWith("artist:"))
+                    {
+                        string artist = args.Substring("artist:".Length);
+                        OpenArtistProfile(artist, artist, true);
                     }
                 }
-                else if (args.StartsWith("artist:"))
-                {
-                    string artist = args.Substring("artist:".Length);
-                    OpenArtistProfile(artist, artist, true);
-                }
+                catch { }
             });
         }
 
@@ -945,6 +952,7 @@ namespace YTMusicWP
             DataTransferManager.GetForCurrentView().DataRequested -= MainPage_DataRequested;
             // Dispose timer to prevent leaks
             if (_bgTimer != null) { _bgTimer.Change(Timeout.Infinite, Timeout.Infinite); _bgTimer.Dispose(); _bgTimer = null; }
+            _positionTimerRunning = false;
         }
 
         private YouTubeTrack _trackToShare;

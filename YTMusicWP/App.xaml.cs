@@ -34,33 +34,33 @@ namespace YTMusicWP
             try
             {
                 var folder = Windows.Storage.ApplicationData.Current.LocalFolder;
-                var file = await folder.CreateFileAsync("crash.log", Windows.Storage.CreationCollisionOption.OpenIfExists);
+                Windows.Storage.StorageFile file = null;
+                try { file = await folder.GetFileAsync("crash.log"); } catch { }
+                if (file != null)
+                {
+                    var props = await file.GetBasicPropertiesAsync();
+                    if (props.Size > 256 * 1024)
+                    {
+                        file = await folder.CreateFileAsync("crash.log", Windows.Storage.CreationCollisionOption.ReplaceExisting);
+                    }
+                }
+                else
+                {
+                    file = await folder.CreateFileAsync("crash.log", Windows.Storage.CreationCollisionOption.OpenIfExists);
+                }
                 await Windows.Storage.FileIO.AppendTextAsync(file, err);
             }
             catch { }
         }
 
-        protected override void OnLaunched(LaunchActivatedEventArgs e)
+        private Frame EnsureRootFrameAndMainPage(string launchArgs, bool isColdLaunch)
         {
-#if DEBUG
-            if (System.Diagnostics.Debugger.IsAttached)
-            {
-                this.DebugSettings.EnableFrameRateCounter = false;
-            }
-#endif
-
             Frame rootFrame = Window.Current.Content as Frame;
 
             if (rootFrame == null)
             {
                 rootFrame = new Frame();
                 rootFrame.CacheSize = 1;
-
-                if (e.PreviousExecutionState == ApplicationExecutionState.Terminated)
-                {
-                    // Restore state if needed
-                }
-
                 Window.Current.Content = rootFrame;
             }
 
@@ -78,21 +78,52 @@ namespace YTMusicWP
                 rootFrame.ContentTransitions = null;
                 rootFrame.Navigated += this.RootFrame_FirstNavigated;
 
-                if (!rootFrame.Navigate(typeof(MainPage), e.Arguments))
+                if (!rootFrame.Navigate(typeof(MainPage), launchArgs))
                 {
                     throw new Exception("Failed to create initial page");
                 }
             }
-            else if (!string.IsNullOrEmpty(e.Arguments))
+            else if (isColdLaunch && !string.IsNullOrEmpty(launchArgs))
             {
                 var mainPage = rootFrame.Content as MainPage;
                 if (mainPage != null)
                 {
-                    mainPage.HandleTileDeepLink(e.Arguments);
+                    mainPage.HandleTileDeepLink(launchArgs);
                 }
             }
 
+            return rootFrame;
+        }
+
+        private static void ApplyChromeSetup()
+        {
+            try
+            {
+                Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().SetDesiredBoundsMode(
+                    Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseCoreWindow);
+                var statusBar = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
+                if (statusBar != null)
+                {
+                    statusBar.BackgroundOpacity = 0.0;
+                    statusBar.ForegroundColor = Windows.UI.Colors.White;
+                }
+            }
+            catch { }
+        }
+
+        protected override void OnLaunched(LaunchActivatedEventArgs e)
+        {
+#if DEBUG
+            if (System.Diagnostics.Debugger.IsAttached)
+            {
+                this.DebugSettings.EnableFrameRateCounter = false;
+            }
+#endif
+
+            EnsureRootFrameAndMainPage(e.Arguments, isColdLaunch: true);
+
             Window.Current.Activate();
+            ApplyChromeSetup();
         }
 
         private void RootFrame_FirstNavigated(object sender, NavigationEventArgs e)
@@ -116,41 +147,41 @@ namespace YTMusicWP
         {
             base.OnActivated(args);
 
-            var rootFrame = Window.Current.Content as Frame;
-            if (rootFrame == null) return;
-
-            var page = rootFrame.Content as MainPage;
-            if (page == null) return;
-
-            // FileSavePicker continuation
-            if (args.Kind == ActivationKind.PickSaveFileContinuation)
+            var rootFrame = EnsureRootFrameAndMainPage("", isColdLaunch: false);
+            var page = rootFrame != null ? rootFrame.Content as MainPage : null;
+            if (page != null)
             {
-                var saveArgs = args as FileSavePickerContinuationEventArgs;
-                if (saveArgs != null && saveArgs.File != null)
+                // FileSavePicker continuation
+                if (args.Kind == ActivationKind.PickSaveFileContinuation)
                 {
-                    page.HandleFileSaveContinuation(saveArgs.File);
+                    var saveArgs = args as FileSavePickerContinuationEventArgs;
+                    if (saveArgs != null && saveArgs.File != null)
+                    {
+                        page.HandleFileSaveContinuation(saveArgs.File);
+                    }
                 }
-            }
-            // FileOpenPicker continuation
-            else if (args.Kind == ActivationKind.PickFileContinuation)
-            {
-                var openArgs = args as FileOpenPickerContinuationEventArgs;
-                if (openArgs != null && openArgs.Files != null && openArgs.Files.Count > 0)
+                // FileOpenPicker continuation
+                else if (args.Kind == ActivationKind.PickFileContinuation)
                 {
-                    page.HandleFileOpenContinuation(openArgs.Files[0]);
+                    var openArgs = args as FileOpenPickerContinuationEventArgs;
+                    if (openArgs != null && openArgs.Files != null && openArgs.Files.Count > 0)
+                    {
+                        page.HandleFileOpenContinuation(openArgs.Files[0]);
+                    }
                 }
-            }
-            // Web sign-in (Last.fm) continuation
-            else if (args.Kind == ActivationKind.WebAuthenticationBrokerContinuation)
-            {
-                var webArgs = args as Windows.ApplicationModel.Activation.WebAuthenticationBrokerContinuationEventArgs;
-                if (webArgs != null)
+                // Web sign-in (Last.fm) continuation
+                else if (args.Kind == ActivationKind.WebAuthenticationBrokerContinuation)
                 {
-                    page.HandleLastFmSignInContinuation(webArgs.WebAuthenticationResult);
+                    var webArgs = args as Windows.ApplicationModel.Activation.WebAuthenticationBrokerContinuationEventArgs;
+                    if (webArgs != null)
+                    {
+                        page.HandleLastFmSignInContinuation(webArgs.WebAuthenticationResult);
+                    }
                 }
             }
 
             Window.Current.Activate();
+            ApplyChromeSetup();
         }
     }
 }

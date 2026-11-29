@@ -124,15 +124,17 @@ namespace YTMusicWP
         /// Settings opened: loads the account list and, once per run, re-reads the active session's identities
         /// (picks up new brand channels, updated names / avatars; also adopts the account of a single-account install).
         /// </summary>
+        private static readonly SolidColorBrush _accountRowAvatarBgBrush = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x44, 0x44));
+
         private async Task RefreshAccountListAsync()
         {
             await AccountStore.LoadAsync();
             RenderAccountList();
             if (!InnerTubeClient.HasCookieAuth || _accountsRefreshed) return;
-            _accountsRefreshed = true;
 
             var found = await InnerTubeClient.GetAccountListAsync();
             if (found.Count == 0) return;
+            _accountsRefreshed = true;
             AccountStore.Merge(found);
             if (AccountStore.Active == null)
             {
@@ -252,13 +254,13 @@ namespace YTMusicWP
 
             // Avatar (initial letter until / unless the picture loads)
             var avatar = new Grid { Width = 36, Height = 36, Margin = new Thickness(0, 0, 12, 0) };
-            avatar.Children.Add(new Ellipse { Fill = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x44, 0x44)) });
+            avatar.Children.Add(new Ellipse { Fill = _accountRowAvatarBgBrush });
             avatar.Children.Add(new TextBlock
             {
                 Text = string.IsNullOrEmpty(acc.Name) ? "?" : acc.Name.Substring(0, 1).ToUpper(),
                 FontFamily = semiBold,
                 FontSize = 15,
-                Foreground = new SolidColorBrush(Colors.White),
+                Foreground = _whiteBrush,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -266,7 +268,9 @@ namespace YTMusicWP
             {
                 try
                 {
-                    var bmp = new BitmapImage { DecodePixelWidth = 72, UriSource = new Uri(acc.AvatarUrl, UriKind.Absolute) };
+                    var bmp = new BitmapImage();
+                    bmp.DecodePixelWidth = 72;
+                    bmp.UriSource = new Uri(acc.AvatarUrl, UriKind.Absolute);
                     avatar.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = Stretch.UniformToFill } });
                 }
                 catch { }
@@ -278,7 +282,7 @@ namespace YTMusicWP
                 Text = acc.Name ?? FallbackAccountName,
                 FontFamily = semiBold,
                 FontSize = 14,
-                Foreground = new SolidColorBrush(Colors.White),
+                Foreground = _whiteBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             string subtitle = acc.Handle ?? acc.Email;

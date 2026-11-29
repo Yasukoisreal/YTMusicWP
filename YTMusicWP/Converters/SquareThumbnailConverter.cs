@@ -12,7 +12,8 @@ namespace YTMusicWP.Converters
         public object Convert(object value, Type targetType, object parameter, string language)
         {
             string url = value as string;
-            if (string.IsNullOrEmpty(url)) return url;
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            if (url.StartsWith("//")) url = "https:" + url;
 
             // YouTube Music thumbnails — request square crop
             if (url.Contains("lh3.googleusercontent.com") || url.Contains("yt3.ggpht.com"))

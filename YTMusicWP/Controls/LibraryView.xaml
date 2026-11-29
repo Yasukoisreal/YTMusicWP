@@ -27,7 +27,7 @@
         </Grid.RowDefinitions>
 
         <!-- Library Header -->
-        <Grid Margin="15,15,15,8">
+        <Grid Margin="15,39,15,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>

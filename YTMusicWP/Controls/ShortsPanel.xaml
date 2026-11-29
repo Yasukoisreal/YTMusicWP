@@ -70,7 +70,7 @@
         </Rectangle>
 
         <!-- YouTube Music logo, vector paths from YouTube_Music_2024.svg (wordmark white for the dark background) -->
-        <Viewbox Height="24" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="16,16,0,0" IsHitTestVisible="False">
+        <Viewbox Height="24" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="16,36,0,0" IsHitTestVisible="False">
             <Canvas Width="408.776" Height="139.79">
                 <Path Fill="#FF0033" Data="m 69.895212,139.79042 c 38.582158,0 69.895208,-31.31305 69.895208,-69.895208 C 139.79042,31.313055 108.47737,0 69.895212,0 31.313055,0 0,31.313055 0,69.895212 0,108.47737 31.313055,139.79042 69.895212,139.79042 Z"/>
                 <Path Stroke="White" StrokeThickness="5.37655" Data="m 110.21937,69.895212 c 0,22.279906 -18.044252,40.324158 -40.324158,40.324158 -22.27969,0 -40.324161,-18.044252 -40.324161,-40.324158 0,-22.27969 18.044471,-40.324161 40.324161,-40.324161 22.279906,0 40.324158,18.044471 40.324158,40.324161 z"/>

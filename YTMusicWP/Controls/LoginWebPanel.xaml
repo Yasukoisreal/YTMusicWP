@@ -17,7 +17,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Border Grid.Row="0" Background="{StaticResource SurfaceHighBrush}" Padding="15">
+        <Border Grid.Row="0" Background="{StaticResource SurfaceHighBrush}" Padding="15,36,15,15">
             <Grid>
                 <TextBlock x:Uid="SignIn_Google" Text="Sign in with Google" Foreground="White" FontSize="18" FontFamily="{StaticResource MontserratSemiBold}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <Button Content="✕" Click="CloseLoginWeb_Click" Foreground="White" FontSize="20" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" MinWidth="0"/>

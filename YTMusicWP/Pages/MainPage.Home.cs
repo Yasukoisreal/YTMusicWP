@@ -113,13 +113,6 @@ namespace YTMusicWP
         {
             try
             {
-                if (_refreshArtistsCts != null)
-                {
-                    try { _refreshArtistsCts.Cancel(); _refreshArtistsCts.Dispose(); } catch { }
-                }
-                _refreshArtistsCts = new CancellationTokenSource();
-                var token = _refreshArtistsCts.Token;
-
                 var seenArtists = new System.Collections.Generic.HashSet<string>();
                 var artistItems = new System.Collections.Generic.List<YouTubeTrack>();
 
@@ -208,6 +201,13 @@ namespace YTMusicWP
                     if ((DateTime.Now - _lastArtistFetchTime).TotalSeconds < 15) return;
                     _lastArtistFetchTime = DateTime.Now;
 
+                    if (_refreshArtistsCts != null)
+                    {
+                        try { _refreshArtistsCts.Cancel(); _refreshArtistsCts.Dispose(); } catch { }
+                    }
+                    _refreshArtistsCts = new CancellationTokenSource();
+                    var token = _refreshArtistsCts.Token;
+
                     // Fetch only uncached avatars (batched 3 at a time)
                     for (int i = 0; i < uncachedArtists.Count; i += 3)
                     {
@@ -228,22 +228,20 @@ namespace YTMusicWP
                                     string avatarUrl = GetArtistAvatar(artistTrack.ThumbnailUrl);
                                     if (!string.IsNullOrEmpty(avatarUrl) && !string.IsNullOrEmpty(ytmChannelId))
                                     {
-                                        // Save verified artist channelId & avatar to cache
                                         string ck = "AvatarCache_" + artist.Title.ToLowerInvariant();
                                         string ckId = "AvatarChId_" + artist.Title.ToLowerInvariant();
-                                        try
-                                        {
-                                            if (localSettings.Count < 500)
-                                            {
-                                                localSettings[ck] = avatarUrl;
-                                                localSettings[ckId] = ytmChannelId;
-                                            }
-                                        }
-                                        catch { }
-
                                         if (token.IsCancellationRequested) return;
                                         await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
                                         {
+                                            try
+                                            {
+                                                if (localSettings.Count < 500)
+                                                {
+                                                    localSettings[ck] = avatarUrl;
+                                                    localSettings[ckId] = ytmChannelId;
+                                                }
+                                            }
+                                            catch { }
                                             artistItems[idx].ThumbnailUrl = avatarUrl;
                                             artistItems[idx].ChannelId = ytmChannelId;
                                             artistItems[idx].VideoId = "CHANNEL:" + ytmChannelId;

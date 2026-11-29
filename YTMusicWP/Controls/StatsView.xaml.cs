@@ -38,17 +38,29 @@ namespace YTMusicWP.Controls
             this.InitializeComponent();
         }
 
+        private int _openSeq;
+
         public async void Open()
         {
-            MotionHelper.ShowPage(this);
-            LoadingBar.Visibility = Visibility.Visible;
-            _plays = await LoadPlaysAsync();
-            LoadingBar.Visibility = Visibility.Collapsed;
-            Render();
+            int seq = ++_openSeq;
+            try
+            {
+                MotionHelper.ShowPage(this);
+                LoadingBar.Visibility = Visibility.Visible;
+                _plays = await LoadPlaysAsync();
+                if (seq != _openSeq || Visibility != Visibility.Visible) return;
+                LoadingBar.Visibility = Visibility.Collapsed;
+                Render();
+            }
+            catch
+            {
+                LoadingBar.Visibility = Visibility.Collapsed;
+            }
         }
 
         public void Close()
         {
+            _openSeq++;
             MotionHelper.HidePage(this, () =>
             {
                 // Nothing of the stats is needed until the page opens again

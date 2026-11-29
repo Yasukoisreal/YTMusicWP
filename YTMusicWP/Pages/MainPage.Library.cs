@@ -802,6 +802,7 @@ namespace YTMusicWP
             PlaylistDetailsView.Visibility = Visibility.Collapsed;
             PlaylistDetailsCoverBrush.ImageSource = null;
             PlaylistDetailsCoverRect.Visibility = Visibility.Collapsed;
+            PlaylistSongsList.ItemsSource = null;
             _isViewingLikedSongs = false;
             ResetPlaylistFilter();
             _currentPlaylistFullTracks = null;
@@ -982,22 +983,27 @@ namespace YTMusicWP
 
         private async void ClearRecentHistory_Click(object sender, RoutedEventArgs e)
         {
-            historyTracks.Clear();
-            historyQuickGridTracks.Clear();
-            homeHistoryCarouselTracks.Clear();
-            HomeHistorySection.Visibility = Visibility.Collapsed;
-            await SaveHistoryAsyncTask();
-            await YTMusicWP.Services.DatabaseHelper.ClearHistoryAsync();
-            await UpdateStorageDisplayAsync();
-            ShowToast(Services.Loc.T("Toast_HistoryCleared", "Recent history cleared!"));
+            try
+            {
+                historyTracks.Clear();
+                historyQuickGridTracks.Clear();
+                homeHistoryCarouselTracks.Clear();
+                HomeHistorySection.Visibility = Visibility.Collapsed;
+                await SaveHistoryAsyncTask();
+                await YTMusicWP.Services.DatabaseHelper.ClearHistoryAsync();
+                await UpdateStorageDisplayAsync();
+                ShowToast(Services.Loc.T("Toast_HistoryCleared", "Recent history cleared!"));
+            }
+            catch { }
         }
 
         private async Task SaveHistoryAsyncTask()
         {
             try
             {
+                var snapshot = historyTracks.ToList();
                 JArray array = new JArray();
-                foreach (var t in historyTracks)
+                foreach (var t in snapshot)
                 {
                     JObject obj = new JObject();
                     obj["VideoId"] = t.VideoId; obj["Title"] = t.Title;
@@ -1005,8 +1011,7 @@ namespace YTMusicWP
                     if (!string.IsNullOrEmpty(t.ChannelId)) obj["ChannelId"] = t.ChannelId;
                     array.Add(obj);
                 }
-                StorageFile file = await ApplicationData.Current.LocalFolder.CreateFileAsync("history.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, array.ToString());
+                await WriteLocalJsonAtomicAsync("history.json", array.ToString());
             }
             catch { }
         }
@@ -1024,8 +1029,7 @@ namespace YTMusicWP
                     obj["ChannelName"] = t.ChannelName; obj["ThumbnailUrl"] = t.ThumbnailUrl;
                     array.Add(obj);
                 }
-                StorageFile file = await ApplicationData.Current.LocalFolder.CreateFileAsync("favorites.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, array.ToString());
+                await WriteLocalJsonAtomicAsync("favorites.json", array.ToString());
             }
             catch { }
         }
@@ -1062,44 +1066,47 @@ namespace YTMusicWP
 
         private async void MenuFavorite_Click(object sender, RoutedEventArgs e)
         {
-            var track = (sender as MenuFlyoutItem)?.DataContext as YouTubeTrack;
-            if (track == null) return;
+            try
+            {
+                var track = (sender as MenuFlyoutItem)?.DataContext as YouTubeTrack;
+                if (track == null) return;
 
-            // Require login to like songs
-            string token = await GetAccessTokenAsync();
-            if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
-            {
-                ShowToast(Services.Loc.T("Toast_SignInToLike", "Sign in to like songs"));
-                return;
-            }
+                // Require login to like songs
+                string token = await GetAccessTokenAsync();
+                if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
+                {
+                    ShowToast(Services.Loc.T("Toast_SignInToLike", "Sign in to like songs"));
+                    return;
+                }
 
-            var existing = favoriteTracks.FirstOrDefault(t => t.VideoId == track.VideoId);
-            bool isAdding = (existing == null);
-            if (existing != null)
-            {
-                favoriteTracks.Remove(existing);
-                var _ = YTMusicWP.Services.DatabaseHelper.RemoveFavoriteAsync(track.VideoId);
-            }
-            else
-            {
-                favoriteTracks.Insert(0, track);
-                var _ = YTMusicWP.Services.DatabaseHelper.AddFavoriteAsync(track);
-            }
-            SaveFavoritesAsync();
-            ShowToast(isAdding ? "Added to Favorites" : "Removed from Favorites");
+                var existing = favoriteTracks.FirstOrDefault(t => t.VideoId == track.VideoId);
+                bool isAdding = (existing == null);
+                if (existing != null)
+                {
+                    favoriteTracks.Remove(existing);
+                    var _ = YTMusicWP.Services.DatabaseHelper.RemoveFavoriteAsync(track.VideoId);
+                }
+                else
+                {
+                    favoriteTracks.Insert(0, track);
+                    var _ = YTMusicWP.Services.DatabaseHelper.AddFavoriteAsync(track);
+                }
+                SaveFavoritesAsync();
+                ShowToast(isAdding ? "Added to Favorites" : "Removed from Favorites");
 
-            if (currentTrack != null && currentTrack.VideoId == track.VideoId)
-            {
-                BigHeartBtn.Content = isAdding ? "♥" : "♡";
-                BigHeartBtn.Foreground = isAdding ? _greenBrush : _whiteBrush;
-            }
+                if (currentTrack != null && currentTrack.VideoId == track.VideoId)
+                {
+                    UpdateHeartButtonsUI(isAdding);
+                }
 
-            // Sync to YouTube (skip LOCAL tracks that can't be rated)
-            if (!track.VideoId.StartsWith("LOCAL:"))
-            {
-                string rating = isAdding ? "like" : "none";
-                await RateVideoAsync(track.VideoId, rating);
+                // Sync to YouTube (skip LOCAL tracks that can't be rated)
+                if (!track.VideoId.StartsWith("LOCAL:"))
+                {
+                    string rating = isAdding ? "like" : "none";
+                    await RateVideoAsync(track.VideoId, rating);
+                }
             }
+            catch { }
         }
 
         private async void MenuDelete_Click(object sender, RoutedEventArgs e)
@@ -1147,7 +1154,7 @@ namespace YTMusicWP
                         var pt = playlist.Tracks.FirstOrDefault(t => t.VideoId == track.VideoId);
                         if (pt != null) playlist.Tracks.Remove(pt);
                     }
-                    SavePlaylistsAsync();
+                    await SavePlaylistsAsync();
 
                     ShowToast(Services.Loc.T("Toast_FileDeleted", "File deleted from device"));
                 }
@@ -1320,9 +1327,9 @@ namespace YTMusicWP
                     DownloadProgressBar.IsIndeterminate = true;
                 }
 
-                // Dùng InnerTube để lấy stream URL thay vì proxy (proxy đã bị chặn)
-                string streamUrl = await InnerTubeClient.ResolveStreamUrlAsync(track.VideoId);
-                if (string.IsNullOrEmpty(streamUrl))
+                // Dùng InnerTube để lấy stream URL thay vì proxy (proxy đã bị chặn); không dùng SABR cho tải về
+                string streamUrl = await InnerTubeClient.ResolveStreamUrlAsync(track.VideoId, false, false, false);
+                if (string.IsNullOrEmpty(streamUrl) || streamUrl.StartsWith("SABR:", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!isSilent)
                     {
@@ -1649,52 +1656,62 @@ namespace YTMusicWP
 
         private async void PlaylistSongsScroll_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
         {
-            var sv = sender as ScrollViewer;
-            if (sv == null || sv.ScrollableHeight == 0) return;
-
-            // Trigger when within 1500px of the bottom
-            if (sv.VerticalOffset >= sv.ScrollableHeight - 1500)
+            try
             {
-                // 0. Local playlist check — local user playlists never have online continuation
-                if (_currentViewingPlaylist != null && (string.IsNullOrEmpty(_currentViewingYtPlaylistId) || _currentViewingYtPlaylistId.StartsWith("LOCAL_")))
+                var sv = sender as ScrollViewer;
+                if (sv == null || sv.ScrollableHeight == 0) return;
+
+                // Trigger when within 1500px of the bottom
+                if (sv.VerticalOffset >= sv.ScrollableHeight - 1500)
                 {
-                    return;
-                }
-
-                // 1. Liked Songs Pagination
-                if (_isViewingLikedSongs && HasMoreLikedSongs)
-                {
-                    await LoadMoreLikedSongsAsync();
-                    return;
-                }
-
-                // 2. Regular YouTube Playlist Pagination
-                if (!_isViewingLikedSongs && !string.IsNullOrEmpty(_playlistContinuationToken) && !_isLoadingMorePlaylist)
-                {
-                    if (string.IsNullOrEmpty(_currentViewingYtPlaylistId) || _currentViewingYtPlaylistId.StartsWith("LOCAL_")) return;
-
-                    _isLoadingMorePlaylist = true;
-                    
-                    string token = await GetAccessTokenAsync();
-                    var plResult = await InnerTubeClient.BrowsePlaylistAsync(_currentViewingYtPlaylistId, _playlistContinuationToken, token);
-
-                    if (plResult != null)
+                    // 0. Local playlist check — local user playlists never have online continuation
+                    if (_currentViewingPlaylist != null && (string.IsNullOrEmpty(_currentViewingYtPlaylistId) || _currentViewingYtPlaylistId.StartsWith("LOCAL_")))
                     {
-                        var tracks = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
-                        if (tracks != null)
-                        {
-                            foreach (var track in plResult.Tracks)
-                            {
-                                tracks.Add(track);
-                            }
-                            PlaylistDetailsTrackCount.Text = tracks.Count + (string.IsNullOrEmpty(plResult.ContinuationToken) ? "" : "+") + " tracks";
-                        }
-                        _playlistContinuationToken = plResult.ContinuationToken;
+                        return;
                     }
-                    
-                    _isLoadingMorePlaylist = false;
+
+                    // 1. Liked Songs Pagination
+                    if (_isViewingLikedSongs && HasMoreLikedSongs)
+                    {
+                        await LoadMoreLikedSongsAsync();
+                        return;
+                    }
+
+                    // 2. Regular YouTube Playlist Pagination
+                    if (!_isViewingLikedSongs && !string.IsNullOrEmpty(_playlistContinuationToken) && !_isLoadingMorePlaylist)
+                    {
+                        string viewingPlId = _currentViewingYtPlaylistId;
+                        if (string.IsNullOrEmpty(viewingPlId) || viewingPlId.StartsWith("LOCAL_")) return;
+
+                        _isLoadingMorePlaylist = true;
+                        try
+                        {
+                            string token = await GetAccessTokenAsync();
+                            var plResult = await InnerTubeClient.BrowsePlaylistAsync(viewingPlId, _playlistContinuationToken, token);
+                            if (viewingPlId != _currentViewingYtPlaylistId) return;
+
+                            if (plResult != null)
+                            {
+                                var tracks = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
+                                if (tracks != null)
+                                {
+                                    foreach (var track in plResult.Tracks)
+                                    {
+                                        tracks.Add(track);
+                                    }
+                                    PlaylistDetailsTrackCount.Text = tracks.Count + (string.IsNullOrEmpty(plResult.ContinuationToken) ? "" : "+") + " tracks";
+                                }
+                                _playlistContinuationToken = plResult.ContinuationToken;
+                            }
+                        }
+                        finally
+                        {
+                            _isLoadingMorePlaylist = false;
+                        }
+                    }
                 }
             }
+            catch { }
         }
 
         private static T FindChildOfType<T>(DependencyObject parent) where T : DependencyObject

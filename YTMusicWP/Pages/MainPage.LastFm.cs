@@ -34,15 +34,22 @@ namespace YTMusicWP
 
         public async void HandleLastFmSignInContinuation(WebAuthenticationResult result)
         {
-            if (result == null || result.ResponseStatus != WebAuthenticationStatus.Success)
+            try
             {
-                ShowToast(Services.Loc.T("Toast_LastFmCancelled", "Last.fm sign-in cancelled"));
-                return;
-            }
+                if (result == null || result.ResponseStatus != WebAuthenticationStatus.Success)
+                {
+                    ShowToast(Services.Loc.T("Toast_LastFmCancelled", "Last.fm sign-in cancelled"));
+                    return;
+                }
 
-            bool ok = await LastFmClient.CompleteSignInAsync(result.ResponseData);
-            RefreshLastFmSettings();
-            ShowToast(ok ? "Connected to Last.fm as " + LastFmClient.UserName : "Last.fm sign-in failed, please try again");
+                bool ok = await LastFmClient.CompleteSignInAsync(result.ResponseData);
+                RefreshLastFmSettings();
+                ShowToast(ok ? "Connected to Last.fm as " + LastFmClient.UserName : "Last.fm sign-in failed, please try again");
+            }
+            catch
+            {
+                ShowToast("Last.fm sign-in failed, please try again");
+            }
         }
 
         /// <summary>Shows the Last.fm card (only in builds with API credentials) with the current account.</summary>

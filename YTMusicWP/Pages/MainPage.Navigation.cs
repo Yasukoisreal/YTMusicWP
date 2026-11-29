@@ -16,7 +16,7 @@ namespace YTMusicWP
 
         // ── Display layers (Canvas.ZIndex in MainPage.xaml) ──
         // Back closes whatever is on top, so the checks below follow this order, top first:
-        //   300 Login  ·  280 Create playlist / Add to playlist  ·  270 Live debug  ·  260 Song credits
+        //   300 Login  ·  280 Create playlist / Add to playlist  ·  270 Live debug  ·  265 Comments  ·  260 Song credits
         //   250 Artist picker / Now Playing menu  ·  200 Track actions sheet
         //   120 Fullscreen lyrics  ·  100 Now Playing  ·  96 nav bar  ·  90 Create sheet
         //    75 Listen Together  ·  55 Samples  ·  50/51 Playlist + Artist (last opened on top)  ·  50 Mood, Settings
@@ -44,6 +44,11 @@ namespace YTMusicWP
             {
                 e.Handled = true;
                 LiveDebugDialog.Close();
+            }
+            else if (CommentsSheetDialog.IsOpen)
+            {
+                e.Handled = true;
+                CommentsSheetDialog.Close();
             }
             else if (SongCreditsDialog.IsOpen)
             {
@@ -170,10 +175,12 @@ namespace YTMusicWP
             if (NowPlayingView.Visibility == Visibility.Visible)
             {
                 _isClosingNowPlaying = false;
+                ResetLyricsAutoHideToVisible(stopTimer: true);
                 NowPlayingView.Visibility = Visibility.Collapsed;
                 StopTitleMarquee();
                 UpdateStatusBarColor(false, animate: false);
                 UpdateWordTimerState();
+                RestoreSearchBoxFocus();
             }
         }
 
@@ -192,16 +199,8 @@ namespace YTMusicWP
             RefreshLibraryList();
         }
 
-        private void SwitchTab(int tab)
+        private void CloseTabOverlays()
         {
-            if (_currentTab == tab) return;
-            _currentTab = tab;
-
-            // [OPT] Stop background timers that animate offscreen elements
-            StopTitleMarquee();
-            StopShortsLoop();
-
-            // Close overlay views when switching tabs
             if (ArtistProfileView.Visibility == Visibility.Visible)
             {
                 ArtistProfileView.Visibility = Visibility.Collapsed;
@@ -222,11 +221,36 @@ namespace YTMusicWP
                 Services.MotionHelper.HideNow(MoodCategoryView);
                 MoodCategorySectionList.ItemsSource = null;
             }
-            // Leaving the Samples tab stops its video (and resumes the main player if Samples paused it)
-            if (_shortsIsOpen) CloseShortsView();
-            // Also close Settings if open
+            if (ListenTogetherView != null && ListenTogetherView.Visibility == Visibility.Visible)
+            {
+                Services.MotionHelper.HideNow(ListenTogetherView);
+                if (ListenTogetherView.LtSettingsPanel != null) Services.MotionHelper.HideNow(ListenTogetherView.LtSettingsPanel);
+            }
+            if (StatsPanel != null && StatsPanel.Visibility == Visibility.Visible)
+            {
+                Services.MotionHelper.HideNow(StatsPanel);
+            }
             Services.MotionHelper.HideNow(SettingsPanel);
             SuggestionPopup.Visibility = Visibility.Collapsed;
+        }
+
+        private void SwitchTab(int tab)
+        {
+            if (_currentTab == tab)
+            {
+                CloseTabOverlays();
+                return;
+            }
+            _currentTab = tab;
+
+            // [OPT] Stop background timers that animate offscreen elements
+            StopTitleMarquee();
+            StopShortsLoop();
+
+            // Close overlay views when switching tabs
+            CloseTabOverlays();
+            // Leaving the Samples tab stops its video (and resumes the main player if Samples paused it)
+            if (_shortsIsOpen) CloseShortsView();
             // Fade-in animation for active panel
             var panels = new FrameworkElement[] { HomePanel, SearchPanel, LibraryPanel };
             for (int i = 0; i < panels.Length; i++)
@@ -273,6 +297,7 @@ namespace YTMusicWP
         {
             Services.MotionHelper.ShowPage(SettingsPanel);
             RefreshLastFmSettings();
+            UpdateSpotifyCanvasStatusUI();
             var ignoredAccounts = RefreshAccountListAsync();
             await UpdateStorageDisplayAsync();
         }

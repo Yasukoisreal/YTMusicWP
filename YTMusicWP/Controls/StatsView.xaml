@@ -28,7 +28,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="20,15,15,0">
+        <Grid Grid.Row="0" Margin="20,39,15,0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Uid="Lib_ListeningStats" Text="Listening stats" FontSize="26" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
                 <TextBlock x:Uid="Stats_Subtitle" Text="Recorded on this phone, plays over 30 seconds" FontSize="12" Foreground="#666" Margin="0,2,0,0"/>

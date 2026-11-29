@@ -249,9 +249,8 @@ namespace YTMusicWP
                 {
                     var localSettings = ApplicationData.Current.LocalSettings;
                     bool isMigrated = localSettings.Values.ContainsKey("FavoritesMigrated_v1");
-                    if (!isMigrated)
+                    if (!isMigrated && YTMusicWP.Services.DatabaseHelper.IsReady)
                     {
-                        localSettings.Values["FavoritesMigrated_v1"] = true;
                         // Migrate from JSON if SQLite is empty
                         StorageFolder folder = ApplicationData.Current.LocalFolder;
                         try
@@ -271,6 +270,11 @@ namespace YTMusicWP
                                 favoriteTracks.Add(t);
                                 await YTMusicWP.Services.DatabaseHelper.AddFavoriteAsync(t);
                             }
+                            localSettings.Values["FavoritesMigrated_v1"] = true;
+                        }
+                        catch (System.IO.FileNotFoundException)
+                        {
+                            localSettings.Values["FavoritesMigrated_v1"] = true;
                         }
                         catch { }
                     }
@@ -294,9 +298,8 @@ namespace YTMusicWP
                 {
                     var localSettings = ApplicationData.Current.LocalSettings;
                     bool isMigrated = localSettings.Values.ContainsKey("HistoryMigrated_v1");
-                    if (!isMigrated)
+                    if (!isMigrated && YTMusicWP.Services.DatabaseHelper.IsReady)
                     {
-                        localSettings.Values["HistoryMigrated_v1"] = true;
                         // Migrate from JSON
                         StorageFolder folder = ApplicationData.Current.LocalFolder;
                         try
@@ -317,6 +320,11 @@ namespace YTMusicWP
                                 historyTracks.Add(t);
                                 await YTMusicWP.Services.DatabaseHelper.AddOrUpdateHistoryAsync(t);
                             }
+                            localSettings.Values["HistoryMigrated_v1"] = true;
+                        }
+                        catch (System.IO.FileNotFoundException)
+                        {
+                            localSettings.Values["HistoryMigrated_v1"] = true;
                         }
                         catch { }
                     }
@@ -390,7 +398,11 @@ namespace YTMusicWP
                         var props = await file.GetBasicPropertiesAsync();
                         if (props.Size == 0)
                         {
-                            try { await file.DeleteAsync(); } catch { }
+                            // Skip recently created 0-byte files so active background downloads aren't deleted mid-flight
+                            if ((DateTimeOffset.UtcNow - props.DateModified).TotalMinutes > 2)
+                            {
+                                try { await file.DeleteAsync(); } catch { }
+                            }
                             continue;
                         }
 
@@ -479,17 +491,46 @@ namespace YTMusicWP
             catch { }
         }
 
-        private async void SavePlaylistsAsync()
+        private static readonly System.Threading.SemaphoreSlim _jsonSaveGate = new System.Threading.SemaphoreSlim(1, 1);
+
+        internal static async Task WriteLocalJsonAtomicAsync(string fileName, string content)
+        {
+            await _jsonSaveGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                StorageFile tmpFile = null;
+                try
+                {
+                    tmpFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(fileName + ".tmp", CreationCollisionOption.ReplaceExisting);
+                    await FileIO.WriteTextAsync(tmpFile, content);
+                    await tmpFile.RenameAsync(fileName, NameCollisionOption.ReplaceExisting);
+                }
+                catch
+                {
+                    if (tmpFile != null)
+                    {
+                        try { await tmpFile.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+                    }
+                }
+            }
+            finally
+            {
+                _jsonSaveGate.Release();
+            }
+        }
+
+        private async Task SavePlaylistsAsync()
         {
             try
             {
+                var snapshot = userPlaylists.ToList();
                 JArray pArray = new JArray();
-                foreach (var p in userPlaylists)
+                foreach (var p in snapshot)
                 {
                     JObject pObj = new JObject();
                     pObj["Name"] = p.Name;
                     JArray tArray = new JArray();
-                    foreach (var t in p.Tracks)
+                    foreach (var t in p.Tracks.ToList())
                     {
                         JObject tObj = new JObject();
                         tObj["VideoId"] = t.VideoId; tObj["Title"] = t.Title;
@@ -499,8 +540,7 @@ namespace YTMusicWP
                     pObj["Tracks"] = tArray;
                     pArray.Add(pObj);
                 }
-                StorageFile file = await ApplicationData.Current.LocalFolder.CreateFileAsync("playlists.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, pArray.ToString());
+                await WriteLocalJsonAtomicAsync("playlists.json", pArray.ToString());
             }
             catch { }
         }

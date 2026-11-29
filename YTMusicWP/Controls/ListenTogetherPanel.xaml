@@ -27,7 +27,7 @@
         </Grid.RowDefinitions>
 
         <!-- Top Header (Back + Settings) -->
-        <Grid Grid.Row="0" Margin="10,15,10,0">
+        <Grid Grid.Row="0" Margin="10,39,10,0">
             <Button Click="CloseListenTogetherView_Click" Style="{StaticResource IconButtonStyle}" Width="45" Height="45" HorizontalAlignment="Left" AutomationProperties.Name="Back">
                 <Viewbox Width="18" Height="18">
                     <Path Data="M20,11V13H8L13.5,18.5 12.08,19.92 4.16,12 12.08,4.08 13.5,5.5 8,11H20Z" Fill="White"/>

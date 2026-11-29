@@ -206,6 +206,13 @@ namespace YTMusicWP
                 SettingsPanel.AutoplayToggle.IsOn = SafeGetBool(settings, "Autoplay", true);
                 SettingsPanel.GaplessToggle.IsOn = SafeGetBool(settings, "GaplessPlayback", true);
                 SettingsPanel.AnimatedArtworkToggle.IsOn = Services.AnimatedArtworkService.IsEnabled;
+                if (SettingsPanel.SpotifyCanvasToggle != null)
+                    SettingsPanel.SpotifyCanvasToggle.IsOn = Services.SpotifyCanvas.SpotifyCanvasService.IsEnabled;
+                if (SettingsPanel.SpotifyCanvasPriorityToggle != null)
+                    SettingsPanel.SpotifyCanvasPriorityToggle.IsOn = Services.SpotifyCanvas.SpotifyCanvasService.PreferCanvasFirst;
+                if (SettingsPanel.SpotifySpDcTextBox != null)
+                    SettingsPanel.SpotifySpDcTextBox.Text = Services.SpotifyCanvas.SpotifyCanvasService.SpDc;
+                UpdateSpotifyCanvasStatusUI();
                 SettingsPanel.NormalizeVolumeToggle.IsOn = SafeGetBool(settings, "NormalizeVolume", false);
                 try { if (settings.ContainsKey("ForceSabr")) settings.Remove("ForceSabr"); } catch { }
 
@@ -270,6 +277,12 @@ namespace YTMusicWP
                 SettingsPanel.GaplessToggle.Toggled += GaplessToggle_Toggled;
                 SettingsPanel.NormalizeVolumeToggle.Toggled += NormalizeVolumeToggle_Toggled;
                 SettingsPanel.AnimatedArtworkToggle.Toggled += AnimatedArtworkToggle_Toggled;
+                if (SettingsPanel.SpotifyCanvasToggle != null)
+                    SettingsPanel.SpotifyCanvasToggle.Toggled += SpotifyCanvasToggle_Toggled;
+                if (SettingsPanel.SpotifyCanvasPriorityToggle != null)
+                    SettingsPanel.SpotifyCanvasPriorityToggle.Toggled += SpotifyCanvasPriorityToggle_Toggled;
+                SettingsPanel.SpotifySaveSpDcClick += SettingsPanel_SpotifySaveSpDcClick;
+                SettingsPanel.SpotifyClearSpDcClick += SettingsPanel_SpotifyClearSpDcClick;
                 SettingsPanel.RegionComboBox.SelectionChanged += RegionComboBox_SelectionChanged;
                 if (SettingsPanel.LanguageComboBox != null)
                     SettingsPanel.LanguageComboBox.SelectionChanged += LanguageComboBox_SelectionChanged;
@@ -292,7 +305,8 @@ namespace YTMusicWP
 
                 var vs = new Windows.Foundation.Collections.ValueSet();
                 vs["SetOlmpEnabled"] = isEnabled;
-                BackgroundMediaPlayer.SendMessageToForeground(vs);
+                EnsureBackgroundPlayer();
+                BackgroundMediaPlayer.SendMessageToBackground(vs);
 
                 if (!isEnabled)
                 {
@@ -321,7 +335,8 @@ namespace YTMusicWP
 
                 var vs = new Windows.Foundation.Collections.ValueSet();
                 vs["RestartOlmpServer"] = true;
-                BackgroundMediaPlayer.SendMessageToForeground(vs);
+                EnsureBackgroundPlayer();
+                BackgroundMediaPlayer.SendMessageToBackground(vs);
             }
             catch { }
         }
@@ -332,7 +347,8 @@ namespace YTMusicWP
             {
                 var vs = new Windows.Foundation.Collections.ValueSet();
                 vs["GetOlmpStatus"] = true;
-                BackgroundMediaPlayer.SendMessageToForeground(vs);
+                EnsureBackgroundPlayer();
+                BackgroundMediaPlayer.SendMessageToBackground(vs);
             }
             catch { }
         }
@@ -444,7 +460,114 @@ namespace YTMusicWP
         private void AnimatedArtworkToggle_Toggled(object sender, RoutedEventArgs e)
         {
             Services.AnimatedArtworkService.IsEnabled = SettingsPanel.AnimatedArtworkToggle.IsOn;
+            _artworkLookedUpId = null;
             UpdateAnimatedArtwork();
+        }
+
+        private void SpotifyCanvasToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (SettingsPanel.SpotifyCanvasToggle == null) return;
+            Services.SpotifyCanvas.SpotifyCanvasService.IsEnabled = SettingsPanel.SpotifyCanvasToggle.IsOn;
+            _artworkLookedUpId = null;
+            UpdateAnimatedArtwork();
+        }
+
+        private void SpotifyCanvasPriorityToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (SettingsPanel.SpotifyCanvasPriorityToggle == null) return;
+            Services.SpotifyCanvas.SpotifyCanvasService.PreferCanvasFirst = SettingsPanel.SpotifyCanvasPriorityToggle.IsOn;
+            _artworkLookedUpId = null;
+            _artworkCanvasFailedId = null;
+            UpdateAnimatedArtwork();
+        }
+
+        private void UpdateSpotifyCanvasStatusUI()
+        {
+            if (SettingsPanel.SpotifyCanvasStatusText == null) return;
+            if (!Services.SpotifyCanvas.SpotifyCanvasService.HasSpDc)
+            {
+                SettingsPanel.SpotifyCanvasStatusText.Text = "Not configured";
+                SettingsPanel.SpotifyCanvasStatusText.Foreground = _authGrayBrush;
+            }
+            else if (Services.SpotifyCanvas.SpotifyCanvasService.IsSpDcInvalid)
+            {
+                SettingsPanel.SpotifyCanvasStatusText.Text = "sp_dc expired or invalid — please update";
+                SettingsPanel.SpotifyCanvasStatusText.Foreground = _authRedBrush;
+            }
+            else
+            {
+                string status = "Connected (sp_dc saved)";
+                if (!string.IsNullOrEmpty(Services.SpotifyCanvas.SpotifyCanvasService.LastStatus))
+                    status += "\n" + Services.SpotifyCanvas.SpotifyCanvasService.LastStatus;
+                SettingsPanel.SpotifyCanvasStatusText.Text = status;
+                SettingsPanel.SpotifyCanvasStatusText.Foreground = _greenBrush;
+            }
+        }
+
+        private async void SettingsPanel_SpotifySaveSpDcClick(object sender, RoutedEventArgs e)
+        {
+            string raw = SettingsPanel.SpotifySpDcTextBox != null ? SettingsPanel.SpotifySpDcTextBox.Text : "";
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                ShowToast("Please paste a valid sp_dc cookie");
+                return;
+            }
+            if (SettingsPanel.SpotifySaveSpDcBtn != null) SettingsPanel.SpotifySaveSpDcBtn.IsEnabled = false;
+            if (SettingsPanel.SpotifyCanvasStatusText != null)
+            {
+                SettingsPanel.SpotifyCanvasStatusText.Text = "Verifying sp_dc via TLS 1.2...";
+                SettingsPanel.SpotifyCanvasStatusText.Foreground = _authOrangeBrush;
+            }
+            try
+            {
+                bool ok = await Services.SpotifyCanvas.SpotifyCanvasService.ValidateSpDcAsync(raw, System.Threading.CancellationToken.None);
+                if (ok)
+                {
+                    Services.SpotifyCanvas.SpotifyCanvasService.SpDc = raw;
+                    if (SettingsPanel.SpotifySpDcTextBox != null)
+                        SettingsPanel.SpotifySpDcTextBox.Text = Services.SpotifyCanvas.SpotifyCanvasService.SpDc;
+                    await Services.SpotifyCanvas.SpotifyCanvasService.ClearAllCacheAsync();
+                    _artworkLookedUpId = null;
+                    _artworkCanvasFailedId = null;
+                    UpdateSpotifyCanvasStatusUI();
+                    UpdateAnimatedArtwork();
+                    ShowToast("Spotify sp_dc verified!");
+                }
+                else
+                {
+                    if (SettingsPanel.SpotifyCanvasStatusText != null)
+                    {
+                        SettingsPanel.SpotifyCanvasStatusText.Text = "Invalid or expired sp_dc";
+                        SettingsPanel.SpotifyCanvasStatusText.Foreground = _authRedBrush;
+                    }
+                    ShowToast("Invalid or expired sp_dc");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (SettingsPanel.SpotifyCanvasStatusText != null)
+                {
+                    SettingsPanel.SpotifyCanvasStatusText.Text = "Verify error: " + ex.Message;
+                    SettingsPanel.SpotifyCanvasStatusText.Foreground = _authRedBrush;
+                }
+                ShowToast("Spotify verify failed");
+            }
+            finally
+            {
+                if (SettingsPanel.SpotifySaveSpDcBtn != null) SettingsPanel.SpotifySaveSpDcBtn.IsEnabled = true;
+            }
+        }
+
+        private async void SettingsPanel_SpotifyClearSpDcClick(object sender, RoutedEventArgs e)
+        {
+            Services.SpotifyCanvas.SpotifyCanvasService.SpDc = string.Empty;
+            await Services.SpotifyCanvas.SpotifyCanvasService.ClearAllCacheAsync();
+            if (SettingsPanel.SpotifySpDcTextBox != null) SettingsPanel.SpotifySpDcTextBox.Text = string.Empty;
+            _artworkLookedUpId = null;
+            _artworkCanvasFailedId = null;
+            UpdateSpotifyCanvasStatusUI();
+            UpdateAnimatedArtwork();
+            ShowToast("Spotify sp_dc cleared");
         }
 
         private void NormalizeVolumeToggle_Toggled(object sender, RoutedEventArgs e)
@@ -599,6 +722,8 @@ namespace YTMusicWP
                 foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
                 cookies = cookieManager.GetCookies(new Uri("https://accounts.google.com"));
                 foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
+                cookies = cookieManager.GetCookies(new Uri("https://music.youtube.com"));
+                foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
             }
             catch { }
 
@@ -670,14 +795,21 @@ namespace YTMusicWP
 
         private async void LoginGoogle_Click(object sender, RoutedEventArgs e)
         {
-            Services.MotionHelper.ShowPage(LoginWebContainer);
-            LoginWebContainer.DeviceCodeText.Text = "----";
-            LoginWebContainer.DeviceCodeQrImage.Source = null;
-            LoginWebContainer.DeviceCodeQrLoading.Visibility = Visibility.Visible;
-            LoginWebContainer.DeviceCodeStatus.Text = "Requesting code...";
-            LoginWebContainer.DeviceCodeProgress.Visibility = Visibility.Visible;
+            try
+            {
+                _cookieLoginActive = false;
+                if (LoginWebContainer.LoginWebView != null) LoginWebContainer.LoginWebView.Visibility = Visibility.Collapsed;
+                if (LoginWebContainer.LoginWebLoading != null) LoginWebContainer.LoginWebLoading.Visibility = Visibility.Collapsed;
+                Services.MotionHelper.ShowPage(LoginWebContainer);
+                LoginWebContainer.DeviceCodeText.Text = "----";
+                LoginWebContainer.DeviceCodeQrImage.Source = null;
+                LoginWebContainer.DeviceCodeQrLoading.Visibility = Visibility.Visible;
+                LoginWebContainer.DeviceCodeStatus.Text = "Requesting code...";
+                LoginWebContainer.DeviceCodeProgress.Visibility = Visibility.Visible;
 
-            await StartDeviceCodeFlow();
+                await StartDeviceCodeFlow();
+            }
+            catch { }
         }
 
         private async void OpenDeviceBrowser_Click(object sender, RoutedEventArgs e)
@@ -694,15 +826,18 @@ namespace YTMusicWP
 
         private async void CloseLoginWeb_Click(object sender, RoutedEventArgs e)
         {
-            if (_cookieLoginActive)
-            {
-                // Try to extract cookies one last time before closing
-                await ExtractAndSaveCookiesAsync("");
-            }
-            
-            Services.MotionHelper.HidePage(LoginWebContainer);
+            bool wasCookie = _cookieLoginActive;
+            _cookieLoginActive = false;
             _deviceCodePolling = false;
+            if (LoginWebContainer.LoginWebView != null) LoginWebContainer.LoginWebView.Visibility = Visibility.Collapsed;
+            if (LoginWebContainer.LoginWebLoading != null) LoginWebContainer.LoginWebLoading.Visibility = Visibility.Collapsed;
+            Services.MotionHelper.HidePage(LoginWebContainer);
             LoginWebContainer.DeviceCodeQrImage.Source = null;
+
+            if (wasCookie)
+            {
+                try { await ExtractAndSaveCookiesAsync(""); } catch { }
+            }
         }
 
         private async Task StartDeviceCodeFlow()
@@ -964,6 +1099,7 @@ namespace YTMusicWP
                 UpdateAccountPanel(true, "Logged in (Cookie)");
                 SettingsPanel.LoginStatusText.Foreground = _greenBrush;
                 SettingsPanel.SyncNowBtn.Visibility = Visibility.Visible;
+                if (CommentsSheetDialog != null) CommentsSheetDialog.RefreshAfterAuthChange();
                 ShowToast(Services.Loc.T("Toast_LoginSuccess", "Login successful!"));
 
                 // Fetch user info from cookie session
@@ -1807,6 +1943,7 @@ namespace YTMusicWP
 
         private async Task FetchAndCacheAvatarAsync(string accessToken)
         {
+            if (string.IsNullOrEmpty(accessToken)) return;
             try
             {
                 // Method 0: Google userinfo (works if openid+profile scope is available)

@@ -587,7 +587,8 @@ namespace YTMusicWP
                 }
                 else
                 {
-                    if (moovSize > SampleMaxMoovBytes) return null;
+                    int maxMoovBytes = Services.MemoryHelper.IsLowMemoryDevice ? (1536 * 1024) : SampleMaxMoovBytes;
+                    if (moovSize > maxMoovBytes) return null;
                     moov = await DownloadRangeAsync(url, moovOffset, moovOffset + moovSize - 1).ConfigureAwait(false);
                     if (moov == null || moov.Length < moovSize) return null;
                 }
@@ -639,11 +640,52 @@ namespace YTMusicWP
             using (var req = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Get, new Uri(url)))
             {
                 req.Headers.TryAppendWithoutValidation("Range", "bytes=" + from + "-" + to);
-                using (var resp = await InnerTubeClient.GetWinrtClient().SendRequestAsync(req).AsTask().ConfigureAwait(false))
+                using (var resp = await InnerTubeClient.GetWinrtClient().SendRequestAsync(req, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask().ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
-                    var buffer = await resp.Content.ReadAsBufferAsync().AsTask().ConfigureAwait(false);
-                    return System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(buffer);
+                    if (from > 0 && resp.StatusCode != Windows.Web.Http.HttpStatusCode.PartialContent) return null;
+
+                    long maxRead = (to >= from) ? (to - from + 1) : SampleMaxMoovBytes;
+                    if (maxRead <= 0) return null;
+
+                    using (var input = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
+                    using (var stream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(input))
+                    {
+                        ulong? contentLen = resp.Content.Headers.ContentLength;
+                        if (contentLen.HasValue && contentLen.Value > 0)
+                        {
+                            int targetLen = (int)Math.Min(maxRead, (long)contentLen.Value);
+                            byte[] result = new byte[targetLen];
+                            int offset = 0;
+                            while (offset < targetLen)
+                            {
+                                int read = await stream.ReadAsync(result, offset, targetLen - offset).ConfigureAwait(false);
+                                if (read <= 0) break;
+                                offset += read;
+                            }
+                            if (offset == targetLen) return result;
+                            if (offset == 0) return null;
+                            byte[] trimmed = new byte[offset];
+                            Buffer.BlockCopy(result, 0, trimmed, 0, offset);
+                            return trimmed;
+                        }
+
+                        int initialCap = (int)Math.Min(maxRead, 65536L);
+                        using (var ms = new System.IO.MemoryStream(initialCap))
+                        {
+                            byte[] buf = new byte[8192];
+                            long remaining = maxRead;
+                            while (remaining > 0)
+                            {
+                                int toRead = (int)Math.Min((long)buf.Length, remaining);
+                                int read = await stream.ReadAsync(buf, 0, toRead).ConfigureAwait(false);
+                                if (read <= 0) break;
+                                ms.Write(buf, 0, read);
+                                remaining -= read;
+                            }
+                            return ms.Length > 0 ? ms.ToArray() : null;
+                        }
+                    }
                 }
             }
         }
@@ -840,6 +882,7 @@ namespace YTMusicWP
         {
             if (!_shortsIsOpen || ShortsView.SampleVideo.Source == null) return;
             if (ShortsView.SampleVideo.CurrentState != Windows.UI.Xaml.Media.MediaElementState.Playing && !_sampleWaitingSeek) return;
+            _samplesGeneration++;
             try { ShortsView.SampleVideo.Pause(); } catch { }
             _samplesUserPaused = true;
             ShortsView.SamplePausedIcon.Visibility = Visibility.Visible;
@@ -874,8 +917,15 @@ namespace YTMusicWP
             catch { }
         }
 
+        private Storyboard _sampleStageSb;
+
         private void SamplesSwipe_Delta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
+            if (_sampleStageSb != null)
+            {
+                _sampleStageSb.Stop();
+                _sampleStageSb = null;
+            }
             ShortsView.SampleStageTransform.Y += e.Delta.Translation.Y;
         }
 
@@ -909,6 +959,11 @@ namespace YTMusicWP
 
         private void AnimateStageTo(double y, Action completed)
         {
+            if (_sampleStageSb != null)
+            {
+                _sampleStageSb.Stop();
+                _sampleStageSb = null;
+            }
             var anim = new DoubleAnimation
             {
                 To = y,
@@ -919,8 +974,11 @@ namespace YTMusicWP
             Storyboard.SetTargetProperty(anim, "Y");
             var sb = new Storyboard();
             sb.Children.Add(anim);
+            _sampleStageSb = sb;
             sb.Completed += (s, a) =>
             {
+                if (!object.ReferenceEquals(_sampleStageSb, sb)) return;
+                _sampleStageSb = null;
                 sb.Stop();
                 ShortsView.SampleStageTransform.Y = y;
                 if (completed != null) completed();
@@ -1012,6 +1070,7 @@ namespace YTMusicWP
         {
             var track = CurrentSample;
             if (track == null) return;
+            _samplesGeneration++;
             StopShortsLoop();
             StopSampleVideo();
             _samplesUserPaused = true;

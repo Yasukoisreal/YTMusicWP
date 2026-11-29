@@ -95,14 +95,39 @@ namespace YTMusicWP
                 double w = parent.ActualWidth;
                 double slot = parent.RowDefinitions[0].ActualHeight + parent.RowDefinitions[1].ActualHeight;
                 if (w <= 0 || slot <= 0) return;
+
                 double h = Math.Floor(Math.Min(w, slot));
+                AppleMusicArtwork.Height = h;
+                if (double.IsNaN(AppleMusicArtwork.Width) || Math.Abs(AppleMusicArtwork.Width - w) > 1) AppleMusicArtwork.Width = w;
+
+                // Preserve 3:4 portrait animated artwork container height while still cover stays square
+                bool portraitVideoActive = _artworkVideo != null && _artworkVideo.Parent == AppleMusicArtworkGrid &&
+                    _artworkVideo.NaturalVideoHeight > _artworkVideo.NaturalVideoWidth && _artworkVideo.NaturalVideoWidth > 0;
+                if (portraitVideoActive)
+                {
+                    double totalH = parent.ActualHeight > 0 ? parent.ActualHeight : slot;
+                    double maxTallH = Math.Floor(totalH * 0.75);
+                    double idealTallH = Math.Floor(w * ((double)_artworkVideo.NaturalVideoHeight / _artworkVideo.NaturalVideoWidth));
+                    if (maxTallH > 0) idealTallH = Math.Min(idealTallH, maxTallH);
+                    double tallH = Math.Max(h, idealTallH);
+                    Grid.SetRowSpan(AppleMusicArtworkGrid, 3);
+                    if (double.IsNaN(AppleMusicArtworkGrid.Height) || Math.Abs(AppleMusicArtworkGrid.Height - tallH) > 1)
+                    {
+                        AppleMusicArtworkGrid.Height = tallH;
+                        SizeArtworkVideo();
+                    }
+                    var clipT = AppleMusicArtworkGrid.Clip;
+                    if (clipT == null || Math.Abs(clipT.Rect.Width - w) > 0.5 || Math.Abs(clipT.Rect.Height - tallH) > 0.5)
+                        AppleMusicArtworkGrid.Clip = new Windows.UI.Xaml.Media.RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, w, tallH) };
+                    return;
+                }
+
+                if (Grid.GetRowSpan(AppleMusicArtworkGrid) != 2) Grid.SetRowSpan(AppleMusicArtworkGrid, 2);
                 if (double.IsNaN(AppleMusicArtworkGrid.Height) || Math.Abs(AppleMusicArtworkGrid.Height - h) > 1)
                 {
                     AppleMusicArtworkGrid.Height = h;
-                    AppleMusicArtwork.Height = h;
                     SyncArtworkVideoToCover();
                 }
-                if (double.IsNaN(AppleMusicArtwork.Width) || Math.Abs(AppleMusicArtwork.Width - w) > 1) AppleMusicArtwork.Width = w;
                 // Runs every second from the position timer: only replace the clip when the size really changed
                 var clip = AppleMusicArtworkGrid.Clip;
                 if (clip == null || Math.Abs(clip.Rect.Width - w) > 0.5 || Math.Abs(clip.Rect.Height - h) > 0.5)
@@ -163,46 +188,49 @@ namespace YTMusicWP
 
         private async void PlayTrack(YouTubeTrack track, IEnumerable<YouTubeTrack> customQueue = null, double startPosition = 0)
         {
-            if (track == null || string.IsNullOrEmpty(track.VideoId)) return;
-            EnsureBackgroundPlayer();
-            int mySeq = ++_playTrackSequence;
-            if (track.VideoId.StartsWith("CHANNEL:"))
+            try
             {
-                OpenArtistProfile(track.VideoId.Substring(8), track.Title ?? track.ChannelName, true);
-                return;
-            }
-            if (track.VideoId == "LIKED_MUSIC")
-            {
-                OpenLikedSongsView();
-                return;
-            }
-            if (track.VideoId == "LM" || track.VideoId == "VLLM")
-            {
-                OpenYouTubePlaylist("LM", track.Title ?? "Liked Music", track.ThumbnailUrl);
-                return;
-            }
-            if (track.VideoId.StartsWith("PLAYLIST:"))
-            {
-                OpenYouTubePlaylist(track.VideoId.Substring(9), track.Title, track.ThumbnailUrl);
-                return;
-            }
-            if (track.VideoId.StartsWith("ALBUM:"))
-            {
-                OpenYouTubePlaylist(track.VideoId.Substring(6), track.Title, track.ThumbnailUrl);
-                return;
-            }
+                if (track == null || string.IsNullOrEmpty(track.VideoId)) return;
+                if (track.VideoId.StartsWith("CHANNEL:"))
+                {
+                    OpenArtistProfile(track.VideoId.Substring(8), track.Title ?? track.ChannelName, true);
+                    return;
+                }
+                if (track.VideoId == "LIKED_MUSIC")
+                {
+                    OpenLikedSongsView();
+                    return;
+                }
+                if (track.VideoId == "LM" || track.VideoId == "VLLM")
+                {
+                    OpenYouTubePlaylist("LM", track.Title ?? "Liked Music", track.ThumbnailUrl);
+                    return;
+                }
+                if (track.VideoId.StartsWith("PLAYLIST:"))
+                {
+                    OpenYouTubePlaylist(track.VideoId.Substring(9), track.Title, track.ThumbnailUrl);
+                    return;
+                }
+                if (track.VideoId.StartsWith("ALBUM:"))
+                {
+                    OpenYouTubePlaylist(track.VideoId.Substring(6), track.Title, track.ThumbnailUrl);
+                    return;
+                }
 
-            // Offline: keep the current song playing instead of pausing it for a song that cannot load
-            if (!track.VideoId.StartsWith("LOCAL:") && !IsInternetAvailable()) { ShowToast(Services.Loc.T("Toast_NoInternetConnection", "No Internet connection")); return; }
+                // Offline: keep the current song playing instead of pausing it for a song that cannot load
+                if (!track.VideoId.StartsWith("LOCAL:") && !IsInternetAvailable()) { ShowToast(Services.Loc.T("Toast_NoInternetConnection", "No Internet connection")); return; }
 
-            try { _appMediaPlayer.Pause(); } catch { }
-            SetPositionTimerRunning(true); // in case a state change was missed (audio task reconnect)
+                EnsureBackgroundPlayer();
+                int mySeq = ++_playTrackSequence;
 
-            currentTrack = track;
-            UpdateAnimatedArtwork();
-            _lastLiveCheck = DateTime.MinValue;
-            _isCurrentLiveCached = false;
-            OnTrackStartedAsHost(track);
+                try { _appMediaPlayer.Pause(); } catch { }
+                SetPositionTimerRunning(true); // in case a state change was missed (audio task reconnect)
+
+                currentTrack = track;
+                if (CommentsSheetDialog != null) CommentsSheetDialog.NotifyTrackChanged(track);
+                UpdateAnimatedArtwork();
+                _lastLiveCheck = DateTime.MinValue;
+                _isCurrentLiveCached = false;
             MiniTitle.Text = track.Title; BigTitle.Text = track.Title;
             // Start marquee only if NowPlaying is already open (otherwise it starts when panel opens)
             if (NowPlayingView.Visibility == Visibility.Visible)
@@ -322,26 +350,37 @@ namespace YTMusicWP
                 activeList = new ObservableCollection<YouTubeTrack> { track };
             }
 
-            // Cập nhật lịch sử SAU khi đã chọn activeList
+            // Resolve URL cho bài hiện tại từ foreground (HttpClient mạnh hơn AudioTask)
+            string resolvedUrl = "";
+            string resolvedQuality = "";
+            if (!track.VideoId.StartsWith("LOCAL:"))
+            {
+                SetCurrentTrackQuality(track.VideoId, track.IsLive ? "LIVE" : "");
+                try
+                {
+                    resolvedUrl = await InnerTubeClient.ResolveStreamUrlAsync(track.VideoId, track.IsLive) ?? "";
+                    if (InnerTubeClient.LastResolvedQualityVideoId == track.VideoId)
+                    {
+                        resolvedQuality = InnerTubeClient.LastResolvedQualityLabel ?? "";
+                    }
+                }
+                catch { resolvedUrl = ""; }
+            }
+            else
+            {
+                resolvedQuality = InferLocalAudioQuality(track.VideoId);
+            }
+
+            if (mySeq != _playTrackSequence || currentTrack != track) return;
+            SetCurrentTrackQuality(track.VideoId, resolvedQuality);
+
+            // Update history only once this tap is still the active selection
             var existingHistory = historyTracks.FirstOrDefault(t => t.VideoId == track.VideoId);
             if (existingHistory != null) historyTracks.Remove(existingHistory);
             historyTracks.Insert(0, track);
             if (historyTracks.Count > 50) historyTracks.RemoveAt(historyTracks.Count - 1);
             var ignoredHistory = YTMusicWP.Services.DatabaseHelper.AddOrUpdateHistoryAsync(track);
             RefreshHomeHistorySections();
-
-            // Resolve URL cho bài hiện tại từ foreground (HttpClient mạnh hơn AudioTask)
-            string resolvedUrl = "";
-            if (!track.VideoId.StartsWith("LOCAL:"))
-            {
-                try
-                {
-                    resolvedUrl = await InnerTubeClient.ResolveStreamUrlAsync(track.VideoId, track.IsLive) ?? "";
-                }
-                catch { resolvedUrl = ""; }
-            }
-
-            if (mySeq != _playTrackSequence || currentTrack != track) return;
 
             // BUG FIX: Luôn tính lại trackIdx ngay trước khi cắt slice để tránh sai lệch index khi activeList (như historyTracks) bị thay đổi vị trí do cập nhật lịch sử phát
             int trackIdx = FindTrackIndex(activeList, track);
@@ -396,6 +435,10 @@ namespace YTMusicWP
                 { "UpdatePlaylist", "" }, { "Urls", urls }, { "Titles", titles }, { "Artists", artists },
                 { "VideoIds", videoIds }, { "Thumbnails", thumbnails }, { "StartIndex", relativeStartIndex }, { "FastUrl", urls[relativeStartIndex] }
             };
+            if (!string.IsNullOrEmpty(resolvedQuality))
+            {
+                message.Add("Quality", resolvedQuality);
+            }
             // SABR được dùng cho CẢ live lẫn VOD, nên KHÔNG suy ra live chỉ vì có tiền tố "SABR:".
             // Chỉ đánh dấu live khi track.IsLive, hoặc URL chứa dấu hiệu live thật (live=1 / live/1) —
             // dấu hiệu này xuất hiện trong serverAbrUrl của live nhưng không có ở SABR của bài thường.
@@ -407,10 +450,13 @@ namespace YTMusicWP
             {
                 message.Add("StartPosition", startPosition);
             }
-            try { BackgroundMediaPlayer.SendMessageToBackground(message); } catch { }
+                try { BackgroundMediaPlayer.SendMessageToBackground(message); } catch { }
 
-            UpdateQueueActiveState();
-            TriggerAutoplayIfNearingEndAsync(track);
+                OnTrackStartedAsHost(track);
+                UpdateQueueActiveState();
+                TriggerAutoplayIfNearingEndAsync(track);
+            }
+            catch { }
         }
 
         /// <summary>A copy of the tracks of the first Home section holding <paramref name="track"/>, or null.</summary>
@@ -426,6 +472,7 @@ namespace YTMusicWP
         private void SyncQueueToBackground(bool playImmediate = false)
         {
             if (currentQueueTracks.Count == 0) return;
+            EnsureBackgroundPlayer();
             
             // Tìm currentIndex thực sự trong mảng UI
             int actualCurrentIndex = -1;
@@ -586,8 +633,8 @@ namespace YTMusicWP
                 ShuffleIcon.Foreground = isShuff ? _greenBrush : _whiteBrush;
             if (ShuffleDot != null)
                 ShuffleDot.Visibility = isShuff ? Visibility.Visible : Visibility.Collapsed;
-            if (AppleMusicShuffleIcon != null)
-                AppleMusicShuffleIcon.Foreground = isShuff ? _greenBrush : _whiteBrush;
+            if (AppleMusicShuffleIcon != null || AppleMusicShufflePill != null)
+                UpdateAppleMusicQueuePillsUI();
         }
 
         private void UpdateHeartButtonsUI(bool isFav)
@@ -604,13 +651,13 @@ namespace YTMusicWP
             }
             if (AppleMusicLyricsHeartBtn != null)
             {
-                AppleMusicLyricsHeartBtn.Content = isFav ? "♥" : "♡";
-                AppleMusicLyricsHeartBtn.Foreground = isFav ? _greenBrush : _whiteBrush;
+                AppleMusicLyricsHeartBtn.Content = isFav ? "★" : "☆";
+                AppleMusicLyricsHeartBtn.Foreground = _whiteBrush;
             }
             if (AppleMusicQueueHeartBtn != null)
             {
-                AppleMusicQueueHeartBtn.Content = isFav ? "♥" : "♡";
-                AppleMusicQueueHeartBtn.Foreground = isFav ? _greenBrush : _whiteBrush;
+                AppleMusicQueueHeartBtn.Content = isFav ? "★" : "☆";
+                AppleMusicQueueHeartBtn.Foreground = _whiteBrush;
             }
         }
 
@@ -620,10 +667,20 @@ namespace YTMusicWP
 
             if (!Dispatcher.HasThreadAccess)
             {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+                var tcs = new TaskCompletionSource<bool>();
+                var ignoredDisp = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
                 {
-                    await ApplyFavoriteStateAsync(vid, desired, title, artist, thumb);
+                    try
+                    {
+                        await ApplyFavoriteStateAsync(vid, desired, title, artist, thumb);
+                        tcs.TrySetResult(true);
+                    }
+                    catch (Exception ex)
+                    {
+                        tcs.TrySetException(ex);
+                    }
                 });
+                await tcs.Task;
                 return;
             }
 
@@ -699,11 +756,15 @@ namespace YTMusicWP
 
         private async void HeartButton_Click(object sender, RoutedEventArgs e)
         {
-            var track = currentTrack;
-            if (track == null || string.IsNullOrEmpty(track.VideoId)) return;
+            try
+            {
+                var track = currentTrack;
+                if (track == null || string.IsNullOrEmpty(track.VideoId)) return;
 
-            bool isCurrentlyFav = favoriteTracks.Any(t => t.VideoId == track.VideoId);
-            await ApplyFavoriteStateAsync(track.VideoId, !isCurrentlyFav, track.Title, track.ChannelName, track.ThumbnailUrl);
+                bool isCurrentlyFav = favoriteTracks.Any(t => t.VideoId == track.VideoId);
+                await ApplyFavoriteStateAsync(track.VideoId, !isCurrentlyFav, track.Title, track.ChannelName, track.ThumbnailUrl);
+            }
+            catch { }
         }
 
         private void ShuffleButton_Click(object sender, RoutedEventArgs e)
@@ -729,12 +790,8 @@ namespace YTMusicWP
             else if (mode == 1) { RepeatIcon.Glyph = "\uE1CD"; RepeatIcon.Foreground = _greenBrush; RepeatDot.Visibility = Visibility.Visible; }
             else if (mode == 2) { RepeatIcon.Glyph = "\uE1CC"; RepeatIcon.Foreground = _greenBrush; RepeatDot.Visibility = Visibility.Visible; }
 
-            if (AppleMusicRepeatIcon != null)
-            {
-                if (mode == 0) { AppleMusicRepeatIcon.Glyph = "\uE1CD"; AppleMusicRepeatIcon.Foreground = _whiteBrush; }
-                else if (mode == 1) { AppleMusicRepeatIcon.Glyph = "\uE1CD"; AppleMusicRepeatIcon.Foreground = _greenBrush; }
-                else if (mode == 2) { AppleMusicRepeatIcon.Glyph = "\uE1CC"; AppleMusicRepeatIcon.Foreground = _greenBrush; }
-            }
+            if (AppleMusicRepeatIcon != null || AppleMusicRepeatPill != null)
+                UpdateAppleMusicQueuePillsUI();
         }
 
         public async Task ProcessPendingActionsAndSyncModesAsync()
@@ -1028,13 +1085,19 @@ namespace YTMusicWP
                         bool isMainScreenVisible = (!isFullscreen && NowPlayingPivot.SelectedIndex == 0);
                         if (!isLyricsUIVisible && !isMainScreenVisible) return;
 
-                        int newIndex = FindLyricIndexAt(pos);
+                        TimeSpan effPos = ApplyLyricsOffset(pos);
+                        if (isMainScreenVisible && _isAppleMusicStyle)
+                        {
+                            UpdateAppleMusicLyricStrip(effPos);
+                        }
+
+                        int newIndex = FindLyricIndexAt(effPos);
 
                         if (newIndex == currentLyricIndex || newIndex < 0) return;
 
                         int oldIndex = currentLyricIndex;
                         currentLyricIndex = newIndex;
-                        RefreshLitLines(pos);
+                        RefreshLitLines(effPos);
                         ResetWordInlines(oldIndex, isFullscreen);
                         bool oldStillLit = IsLyricLineLit(oldIndex); // duet / background line: the previous line is still sung
 
@@ -1095,20 +1158,12 @@ namespace YTMusicWP
                         }
                         else if (_isAppleMusicStyle && !isFullscreen)
                         {
-                            var c = targetListView.ContainerFromIndex(currentLyricIndex) as FrameworkElement;
-                            if (c != null)
+                            for (int i = 0; i < currentLyrics.Count; i++)
                             {
-                                if (c.RenderTransform != null) c.RenderTransform = null;
+                                var c = targetListView.ContainerFromIndex(i) as FrameworkElement;
+                                if (c == null) continue;
+                                if (c.RenderTransform is Windows.UI.Xaml.Media.ScaleTransform) c.RenderTransform = null;
                                 if (c.Opacity != 1.0) c.Opacity = 1.0;
-                            }
-                            if (oldIndex >= 0 && oldIndex < currentLyrics.Count)
-                            {
-                                var oldC = targetListView.ContainerFromIndex(oldIndex) as FrameworkElement;
-                                if (oldC != null)
-                                {
-                                    if (oldC.RenderTransform != null) oldC.RenderTransform = null;
-                                    if (oldC.Opacity != 1.0) oldC.Opacity = 1.0;
-                                }
                             }
                         }
 
@@ -1130,6 +1185,7 @@ namespace YTMusicWP
                         if (currentLyricIndex >= 0 && currentLyricIndex < currentLyrics.Count)
                         {
                             var activeContainer = targetListView.ContainerFromIndex(currentLyricIndex) as FrameworkElement;
+                            bool wasContainerRealized = activeContainer != null;
                             if (activeContainer == null)
                             {
                                 // Item is virtualized out of view because user seeked far away.
@@ -1140,24 +1196,19 @@ namespace YTMusicWP
                             
                             if (scrollViewer != null && activeContainer != null)
                             {
-                                var transform    = activeContainer.TransformToVisual(scrollViewer);
-                                var lyricPos     = transform.TransformPoint(new Point(0, 0));
-                                double targetOff = scrollViewer.VerticalOffset + lyricPos.Y
-                                                - (scrollViewer.ViewportHeight / 2.0)
-                                                + (activeContainer.ActualHeight / 2.0);
-                                targetOff = Math.Max(0, Math.Min(targetOff, scrollViewer.ScrollableHeight));
-                                if (Math.Abs(scrollViewer.VerticalOffset - targetOff) > 1.0)
-                                {
-                                    scrollViewer.ChangeView(null, targetOff, null, false);
-                                }
+                                ScrollLyricLineIntoView(targetListView, scrollViewer, activeContainer, oldIndex, currentLyricIndex, wasContainerRealized, isFullscreen);
                             }
                         }
-                        UpdateActiveLineWordProgress(pos, isFullscreen);
+                        UpdateActiveLineWordProgress(effPos, isFullscreen);
                         }
 
                         if (isMainScreenVisible && currentLyricIndex >= 0 && currentLyricIndex < currentLyrics.Count)
                         {
-                            UpdateMiniLyric(currentLyrics[MiniLyricIndex()].Text);
+                            if (_isAppleMusicStyle)
+                                UpdateAppleMusicLyricStrip(effPos, force: true);
+                            else
+                                UpdateMiniLyric(currentLyrics[MiniLyricIndex()].Text);
+                            SyncCanvasIdleLyric();
                         }
                     }
                     catch { }
@@ -1198,9 +1249,10 @@ namespace YTMusicWP
                         OnSeekOccurredAsHost((long)_appMediaPlayer.Position.TotalMilliseconds);
 
                         // Immediate lyrics sync on seek
+                        StopLyricsStagger();
                         if (currentLyrics != null && currentLyrics.Count > 0)
                         {
-                            var seekTime = TimeSpan.FromSeconds(seekVal);
+                            var seekTime = ApplyLyricsOffset(TimeSpan.FromSeconds(seekVal));
                             int newIdx = FindLyricIndexAt(seekTime);
                             if (newIdx >= 0 && newIdx < currentLyrics.Count)
                             {
@@ -1222,6 +1274,12 @@ namespace YTMusicWP
 
         private void TogglePlayPause(bool retryOnDeadPlayer)
         {
+            var lt = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance;
+            if (lt.InRoom && !lt.IsHost)
+            {
+                ShowToast(Services.Loc.T("Toast_HostControlsPlayback", "Host controls playback"));
+                return;
+            }
             EnsureBackgroundPlayer();
             try
             {
@@ -1266,35 +1324,86 @@ namespace YTMusicWP
             }
         }
 
-        private void PrevButton_Click(object sender, RoutedEventArgs e)
+        private bool TrySkipInUiQueueIfStopped(int delta)
         {
             try
             {
-                if (_appMediaPlayer.Position.TotalSeconds > 3)
+                var state = _appMediaPlayer.CurrentState;
+                if (state != MediaPlayerState.Closed && state != MediaPlayerState.Stopped)
+                    return false;
+            }
+            catch
+            {
+                MarkPlayerDisconnected();
+                EnsureBackgroundPlayer();
+            }
+
+            if (currentQueueTracks != null && currentQueueTracks.Count > 0)
+            {
+                int idx = FindTrackIndex(currentQueueTracks, currentTrack);
+                if (idx < 0) idx = 0;
+                int target = idx + delta;
+                if (target < 0) target = currentQueueTracks.Count - 1;
+                else if (target >= currentQueueTracks.Count) target = 0;
+                PlayTrack(currentQueueTracks[target], currentQueueTracks);
+                return true;
+            }
+            if (currentTrack != null)
+            {
+                PlayTrack(currentTrack);
+                return true;
+            }
+            return false;
+        }
+
+        private void PrevButton_Click(object sender, RoutedEventArgs e)
+        {
+            var lt = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance;
+            if (lt.InRoom && !lt.IsHost)
+            {
+                ShowToast(Services.Loc.T("Toast_HostControlsPlayback", "Host controls playback"));
+                return;
+            }
+            EnsureBackgroundPlayer();
+            try
+            {
+                if (!_isCurrentLiveCached && _appMediaPlayer.CurrentState != MediaPlayerState.Closed &&
+                    _appMediaPlayer.CurrentState != MediaPlayerState.Stopped && _appMediaPlayer.Position.TotalSeconds > 3)
                 {
                     _appMediaPlayer.Position = TimeSpan.Zero;
                     _appMediaPlayer.Play();
                     OnSeekOccurredAsHost(0);
+                    return;
                 }
-                else
+                if (TrySkipInUiQueueIfStopped(-1)) return;
+                BackgroundMediaPlayer.SendMessageToBackground(new ValueSet { { "PrevTrackMessage", "" } });
+            }
+            catch
+            {
+                if (!TrySkipInUiQueueIfStopped(-1))
                 {
-                    BackgroundMediaPlayer.SendMessageToBackground(new ValueSet { { "PrevTrackMessage", "" } });
+                    try { BackgroundMediaPlayer.SendMessageToBackground(new ValueSet { { "PrevTrackMessage", "" } }); } catch { }
                 }
             }
-            catch { try { BackgroundMediaPlayer.SendMessageToBackground(new ValueSet { { "PrevTrackMessage", "" } }); } catch { } }
         }
 
         private void NextButton_Click(object sender, RoutedEventArgs e)
         {
+            var lt = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance;
+            if (lt.InRoom && !lt.IsHost)
+            {
+                ShowToast(Services.Loc.T("Toast_HostControlsPlayback", "Host controls playback"));
+                return;
+            }
+            EnsureBackgroundPlayer();
             try
             {
-                // Always send NextTrackMessage — AudioTask handles Closed state internally
+                if (TrySkipInUiQueueIfStopped(1)) return;
                 BackgroundMediaPlayer.SendMessageToBackground(new ValueSet { { "NextTrackMessage", "" } });
             }
             catch
             {
-                // If background task is truly dead, re-play current track to wake it up
-                try { if (currentTrack != null) PlayTrack(currentTrack); } catch { }
+                TrySkipInUiQueueIfStopped(1);
             }
         }
 
@@ -1387,12 +1496,14 @@ namespace YTMusicWP
                                     amBmp.DecodePixelWidth = Services.MemoryHelper.IsLowMemoryDevice ? 320 : 480;
                                     string amUrl = GetAppleMusicThumbnail(thumb);
                                     amBmp.UriSource = new Uri(amUrl, UriKind.Absolute);
+                                    bool syncFellBack = false;
                                     amBmp.ImageFailed += (s, args) =>
                                     {
                                         try
                                         {
-                                            if (amUrl.Contains("maxresdefault.jpg"))
+                                            if (!syncFellBack && amUrl.Contains("maxresdefault.jpg"))
                                             {
+                                                syncFellBack = true;
                                                 amBmp.UriSource = new Uri(amUrl.Replace("maxresdefault.jpg", "hqdefault.jpg"), UriKind.Absolute);
                                             }
                                         }
@@ -1457,241 +1568,283 @@ namespace YTMusicWP
 
         private async void BackgroundMediaPlayer_MessageReceivedFromBackground(object sender, MediaPlayerDataReceivedEventArgs e)
         {
-            object liveState;
-            if (e.Data.TryGetValue("LiveState", out liveState))
+            try
             {
-                _isCurrentLiveCached = liveState is bool && (bool)liveState;
-                _lastLiveCheck = DateTime.UtcNow;
-                return;
-            }
+                if (e == null || e.Data == null) return;
 
-            if (e.Data.ContainsKey("ToastMessage"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                object liveState;
+                if (e.Data.TryGetValue("LiveState", out liveState))
                 {
-                    ShowToast(e.Data["ToastMessage"].ToString());
-                });
-            }
-
-            if (e.Data.ContainsKey("PoTokenInvalid"))
-            {
-                InnerTubeClient.InvalidatePoToken();
-            }
-
-            if (e.Data.ContainsKey("ToggleFavorite"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
-                {
-                    try
+                    _isCurrentLiveCached = liveState is bool && (bool)liveState;
+                    _lastLiveCheck = DateTime.UtcNow;
+                    if (_isCurrentLiveCached && currentTrack != null && string.IsNullOrEmpty(_currentTrackQualityLabel))
                     {
-                        bool desired = Convert.ToBoolean(e.Data["ToggleFavorite"]);
-                        string vid = e.Data.ContainsKey("VideoId") ? e.Data["VideoId"]?.ToString() : null;
-                        if (string.IsNullOrEmpty(vid) && currentTrack != null)
+                        await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
                         {
-                            vid = currentTrack.VideoId;
-                        }
-                        if (!string.IsNullOrEmpty(vid))
+                            try { SetCurrentTrackQuality(currentTrack?.VideoId, "LIVE"); } catch { }
+                        });
+                    }
+                    return;
+                }
+
+                if (e.Data.ContainsKey("StreamQuality"))
+                {
+                    string sq = e.Data["StreamQuality"]?.ToString() ?? "";
+                    string sqVid = e.Data.ContainsKey("QualityVid") ? (e.Data["QualityVid"]?.ToString() ?? "") : "";
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+                    {
+                        try { SetCurrentTrackQuality(sqVid, sq); } catch { }
+                    });
+                }
+
+                if (e.Data.ContainsKey("ToastMessage"))
+                {
+                    string toastText = e.Data["ToastMessage"]?.ToString();
+                    if (!string.IsNullOrEmpty(toastText))
+                    {
+                        await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                         {
-                            await ApplyFavoriteStateAsync(vid, desired, currentTrack?.Title, currentTrack?.ChannelName, currentTrack?.ThumbnailUrl);
-                        }
+                            try { ShowToast(toastText); } catch { }
+                        });
                     }
-                    catch { }
-                });
-            }
+                }
 
-            if (e.Data.ContainsKey("SetShuffleMode"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                if (e.Data.ContainsKey("PoTokenInvalid"))
                 {
-                    try
-                    {
-                        var settings = ApplicationData.Current.LocalSettings;
-                        bool newState = Convert.ToBoolean(e.Data["SetShuffleMode"]);
-                        settings.Values["ShuffleMode"] = newState;
-                        UpdateShuffleUI(newState);
-                    }
-                    catch { }
-                });
-            }
+                    InnerTubeClient.InvalidatePoToken();
+                }
 
-            if (e.Data.ContainsKey("SetRepeatMode"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                if (e.Data.ContainsKey("ToggleFavorite"))
                 {
-                    try
-                    {
-                        var settings = ApplicationData.Current.LocalSettings;
-                        int newMode = Convert.ToInt32(e.Data["SetRepeatMode"]);
-                        settings.Values["RepeatMode"] = newMode;
-                        UpdateRepeatUI(newMode);
-                    }
-                    catch { }
-                });
-            }
-
-            if (e.Data.ContainsKey("OlmpStatus"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                {
-                    try
-                    {
-                        bool isRunning = Convert.ToBoolean(e.Data["OlmpStatus"]);
-                        UpdateOlmpStatusUI(isRunning);
-                    }
-                    catch { }
-                });
-            }
-
-            if (e.Data.ContainsKey("TrackChanged"))
-            {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                {
-                    string title = e.Data["NewTitle"]?.ToString() ?? "";
-                    string artist = e.Data["NewArtist"]?.ToString() ?? "";
-                    string vid = e.Data.ContainsKey("NewVideoId") ? e.Data["NewVideoId"].ToString() : "";
-                    string thumb = e.Data.ContainsKey("NewThumbnail") ? e.Data["NewThumbnail"].ToString() : "";
-
-                    // The audio task reports every song once it starts, whoever started it
-                    OnLastFmTrackStarted(title, artist);
-
-                    // PlayTrack already showed this song; the audio task reports it again once it starts. Reloading here
-                    // replayed the cover entrance, reset the cover size and fetched the lyrics a second time.
-                    if (!string.IsNullOrEmpty(vid) && currentTrack != null && currentTrack.VideoId == vid)
-                    {
-                        UpdateQueueActiveState();
-                        return;
-                    }
-
-                    MiniTitle.Text = title; BigTitle.Text = title;
-                    MiniArtist.Text = artist; BigArtist.Text = artist;
-
-                    NowPlayingMenuDialog.MenuTitle.Text = title;
-                    NowPlayingMenuDialog.MenuArtist.Text = artist;
-
-                    if (!string.IsNullOrEmpty(thumb))
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
                     {
                         try
                         {
-                            string finalThumbUrl = GetNowPlayingThumbnail(thumb);
-                            bool isWide = finalThumbUrl.Contains("w540-h304") || finalThumbUrl.Contains("mqdefault");
-
-                            if (isWide)
+                            bool desired = Convert.ToBoolean(e.Data["ToggleFavorite"]);
+                            string vid = e.Data.ContainsKey("VideoId") ? e.Data["VideoId"]?.ToString() : null;
+                            if (string.IsNullOrEmpty(vid) && currentTrack != null)
                             {
-                                BigCoverRectangle.Width = 360;
-                                BigCoverRectangle.Height = 202;
-                                BigCoverShadow.Width = 350;
-                                BigCoverShadow.Height = 192;
-                                MiniCoverRectangle.Width = 82;
+                                vid = currentTrack.VideoId;
                             }
-                            else
+                            if (!string.IsNullOrEmpty(vid))
                             {
-                                BigCoverRectangle.Width = 300;
-                                BigCoverRectangle.Height = 300;
-                                BigCoverShadow.Width = 290;
-                                BigCoverShadow.Height = 290;
-                                MiniCoverRectangle.Width = 46;
+                                await ApplyFavoriteStateAsync(vid, desired, currentTrack?.Title, currentTrack?.ChannelName, currentTrack?.ThumbnailUrl);
+                            }
+                        }
+                        catch { }
+                    });
+                }
+
+                if (e.Data.ContainsKey("SetShuffleMode"))
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try
+                        {
+                            var settings = ApplicationData.Current.LocalSettings;
+                            bool newState = Convert.ToBoolean(e.Data["SetShuffleMode"]);
+                            settings.Values["ShuffleMode"] = newState;
+                            UpdateShuffleUI(newState);
+                        }
+                        catch { }
+                    });
+                }
+
+                if (e.Data.ContainsKey("SetRepeatMode"))
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try
+                        {
+                            var settings = ApplicationData.Current.LocalSettings;
+                            int newMode = Convert.ToInt32(e.Data["SetRepeatMode"]);
+                            settings.Values["RepeatMode"] = newMode;
+                            UpdateRepeatUI(newMode);
+                        }
+                        catch { }
+                    });
+                }
+
+                if (e.Data.ContainsKey("OlmpStatus"))
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try
+                        {
+                            bool isRunning = Convert.ToBoolean(e.Data["OlmpStatus"]);
+                            UpdateOlmpStatusUI(isRunning);
+                        }
+                        catch { }
+                    });
+                }
+
+                if (e.Data.ContainsKey("TrackChanged"))
+                {
+                    string title = e.Data.ContainsKey("NewTitle") ? (e.Data["NewTitle"]?.ToString() ?? "") : "";
+                    string artist = e.Data.ContainsKey("NewArtist") ? (e.Data["NewArtist"]?.ToString() ?? "") : "";
+                    string vid = e.Data.ContainsKey("NewVideoId") ? (e.Data["NewVideoId"]?.ToString() ?? "") : "";
+                    string thumb = e.Data.ContainsKey("NewThumbnail") ? (e.Data["NewThumbnail"]?.ToString() ?? "") : "";
+                    bool isError = e.Data.ContainsKey("IsError") && Convert.ToBoolean(e.Data["IsError"]);
+                    string tcQual = e.Data.ContainsKey("Quality") ? (e.Data["Quality"]?.ToString() ?? "") : "";
+                    string tcQualVid = e.Data.ContainsKey("QualityVid") ? (e.Data["QualityVid"]?.ToString() ?? vid) : vid;
+
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try
+                        {
+                            if (!isError && !string.IsNullOrEmpty(vid))
+                            {
+                                OnLastFmTrackStarted(title, artist);
                             }
 
-                            var bigBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
-                            int targetW = Services.MemoryHelper.IsLowMemoryDevice ? (isWide ? 360 : 320) : (isWide ? 540 : 480);
-                            bigBmp.DecodePixelWidth = targetW;
-                            bigBmp.ImageOpened += (s, ev) => SizeNowPlayingCover(bigBmp);
-                            bigBmp.UriSource = new Uri(finalThumbUrl, UriKind.Absolute);
-                            BigCoverImage.ImageSource = bigBmp;
-                            if (AppleMusicArtwork != null)
+                            // PlayTrack already showed this song; the audio task reports it again once it starts. Reloading here
+                            // replayed the cover entrance, reset the cover size and fetched the lyrics a second time.
+                            if (!string.IsNullOrEmpty(vid) && currentTrack != null && currentTrack.VideoId == vid)
                             {
-                                if (_isAppleMusicStyle)
+                                UpdateQueueActiveState();
+                                return;
+                            }
+
+                            MiniTitle.Text = title; BigTitle.Text = title;
+                            MiniArtist.Text = artist; BigArtist.Text = artist;
+
+                            NowPlayingMenuDialog.MenuTitle.Text = title;
+                            NowPlayingMenuDialog.MenuArtist.Text = artist;
+
+                            if (!string.IsNullOrEmpty(thumb))
+                            {
+                                try
                                 {
-                                    var cachedFaded = Services.LumiaBlurHelper.GetCachedFaded(thumb);
-                                    var cachedBackdrop = Services.LumiaBlurHelper.GetCached(thumb);
-                                    if (cachedBackdrop != null && AppleMusicBackdrop != null)
+                                    string finalThumbUrl = GetNowPlayingThumbnail(thumb);
+                                    bool isWide = finalThumbUrl.Contains("w540-h304") || finalThumbUrl.Contains("mqdefault");
+
+                                    if (isWide)
                                     {
-                                        AppleMusicBackdrop.Source = cachedBackdrop;
-                                    }
-                                    if (cachedFaded != null)
-                                    {
-                                        AppleMusicArtwork.Source = cachedFaded;
-                                        if (AppleMusicArtworkFade != null) AppleMusicArtworkFade.Visibility = Visibility.Collapsed;
+                                        BigCoverRectangle.Width = 360;
+                                        BigCoverRectangle.Height = 202;
+                                        BigCoverShadow.Width = 350;
+                                        BigCoverShadow.Height = 192;
+                                        MiniCoverRectangle.Width = 82;
                                     }
                                     else
                                     {
-                                        var amBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
-                                        amBmp.DecodePixelWidth = Services.MemoryHelper.IsLowMemoryDevice ? 320 : 480;
-                                        string amUrl = GetAppleMusicThumbnail(thumb);
-                                        amBmp.UriSource = new Uri(amUrl, UriKind.Absolute);
-                                        amBmp.ImageFailed += (s, args) =>
-                                        {
-                                            try
-                                            {
-                                                if (amUrl.Contains("maxresdefault.jpg"))
-                                                {
-                                                    amBmp.UriSource = new Uri(amUrl.Replace("maxresdefault.jpg", "hqdefault.jpg"), UriKind.Absolute);
-                                                }
-                                            }
-                                            catch { }
-                                        };
-                                        AppleMusicArtwork.Source = amBmp;
-                                        if (AppleMusicArtworkFade != null) AppleMusicArtworkFade.Visibility = Visibility.Visible;
+                                        BigCoverRectangle.Width = 300;
+                                        BigCoverRectangle.Height = 300;
+                                        BigCoverShadow.Width = 290;
+                                        BigCoverShadow.Height = 290;
+                                        MiniCoverRectangle.Width = 46;
                                     }
+
+                                    var bigBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
+                                    int targetW = Services.MemoryHelper.IsLowMemoryDevice ? (isWide ? 360 : 320) : (isWide ? 540 : 480);
+                                    bigBmp.DecodePixelWidth = targetW;
+                                    bigBmp.ImageOpened += (s, ev) => SizeNowPlayingCover(bigBmp);
+                                    bigBmp.UriSource = new Uri(finalThumbUrl, UriKind.Absolute);
+                                    BigCoverImage.ImageSource = bigBmp;
+                                    if (AppleMusicArtwork != null)
+                                    {
+                                        if (_isAppleMusicStyle)
+                                        {
+                                            var cachedFaded = Services.LumiaBlurHelper.GetCachedFaded(thumb);
+                                            var cachedBackdrop = Services.LumiaBlurHelper.GetCached(thumb);
+                                            if (cachedBackdrop != null && AppleMusicBackdrop != null)
+                                            {
+                                                AppleMusicBackdrop.Source = cachedBackdrop;
+                                            }
+                                            if (cachedFaded != null)
+                                            {
+                                                AppleMusicArtwork.Source = cachedFaded;
+                                                if (AppleMusicArtworkFade != null) AppleMusicArtworkFade.Visibility = Visibility.Collapsed;
+                                            }
+                                            else
+                                            {
+                                                var amBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
+                                                amBmp.DecodePixelWidth = Services.MemoryHelper.IsLowMemoryDevice ? 320 : 480;
+                                                string amUrl = GetAppleMusicThumbnail(thumb);
+                                                amBmp.UriSource = new Uri(amUrl, UriKind.Absolute);
+                                                bool tcFellBack = false;
+                                                amBmp.ImageFailed += (s, args) =>
+                                                {
+                                                    try
+                                                    {
+                                                        if (!tcFellBack && amUrl.Contains("maxresdefault.jpg"))
+                                                        {
+                                                            tcFellBack = true;
+                                                            amBmp.UriSource = new Uri(amUrl.Replace("maxresdefault.jpg", "hqdefault.jpg"), UriKind.Absolute);
+                                                        }
+                                                    }
+                                                    catch { }
+                                                };
+                                                AppleMusicArtwork.Source = amBmp;
+                                                if (AppleMusicArtworkFade != null) AppleMusicArtworkFade.Visibility = Visibility.Visible;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            AppleMusicArtwork.Source = bigBmp;
+                                        }
+                                    }
+                                    AlbumArtEntranceStoryboard.Begin();
+                                    NowPlayingMenuDialog.MenuCoverImage.ImageSource = bigBmp;
+
+                                    var miniBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
+                                    miniBmp.DecodePixelWidth = isWide ? 150 : 100;
+                                    miniBmp.UriSource = new Uri(GetSquareThumbnail(thumb), UriKind.Absolute);
+                                    MiniCoverImage.ImageSource = miniBmp;
                                 }
-                                else
+                                catch { }
+                            }
+
+                            if (!string.IsNullOrEmpty(vid))
+                            {
+                                if (!string.IsNullOrEmpty(tcQual)) SetCurrentTrackQuality(tcQualVid, tcQual);
+                                else RefreshCurrentTrackQualityFromSettings(vid);
+
+                                // The queue's own item keeps ChannelId, album, credits and live flag (Go to artist, Song credits need them)
+                                currentTrack = currentQueueTracks.FirstOrDefault(t => t.VideoId == vid)
+                                    ?? new YouTubeTrack { VideoId = vid, Title = title, ChannelName = artist, ThumbnailUrl = thumb };
+                                if (CommentsSheetDialog != null) CommentsSheetDialog.NotifyTrackChanged(currentTrack);
+                                OnTrackStartedAsHost(currentTrack);
+                                UpdateAnimatedArtwork();
+
+                                bool isFav = favoriteTracks.Any(t => t.VideoId == vid);
+                                try { ApplicationData.Current.LocalSettings.Values["CurrentTrackIsFavorite"] = isFav; } catch { }
+                                UpdateHeartButtonsUI(isFav);
+
+                                var existingHistory = historyTracks.FirstOrDefault(t => t.VideoId == vid);
+                                if (existingHistory != null) historyTracks.Remove(existingHistory);
+                                historyTracks.Insert(0, currentTrack);
+                                if (historyTracks.Count > 50) historyTracks.RemoveAt(historyTracks.Count - 1);
+                                var _ = YTMusicWP.Services.DatabaseHelper.AddOrUpdateHistoryAsync(currentTrack);
+
+                                var ignored = UpdateLyricsAsync(title, artist);
+                                UpdateNowPlayingGradient(title, artist, thumb);
+                                if (_isAppleMusicStyle)
                                 {
-                                    AppleMusicArtwork.Source = bigBmp;
+                                    UpdateAppleMusicCompactHeaders();
+                                }
+                                int curIdx = FindTrackIndex(currentQueueTracks, currentTrack);
+                                var upcoming = curIdx >= 0 ? currentQueueTracks.Skip(curIdx + 1) : currentQueueTracks;
+                                YTMusicWP.Services.TileService.UpdateNowPlayingWithQueue(title, artist, thumb, upcoming);
+                                UpdateQueueActiveState();
+                                TriggerAutoplayIfNearingEndAsync(currentTrack);
+
+                                // Restart marquee if NowPlaying is visible
+                                if (NowPlayingView.Visibility == Visibility.Visible)
+                                {
+                                    var ignored2 = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () => StartTitleMarquee());
                                 }
                             }
-                            AlbumArtEntranceStoryboard.Begin();
-                            NowPlayingMenuDialog.MenuCoverImage.ImageSource = bigBmp;
-
-                            var miniBmp = new Windows.UI.Xaml.Media.Imaging.BitmapImage();
-                            miniBmp.DecodePixelWidth = isWide ? 150 : 100;
-                            miniBmp.UriSource = new Uri(GetSquareThumbnail(thumb), UriKind.Absolute);
-                            MiniCoverImage.ImageSource = miniBmp;
                         }
                         catch { }
-                    }
-
-                    if (!string.IsNullOrEmpty(vid))
-                    {
-                        // The queue's own item keeps ChannelId, album, credits and live flag (Go to artist, Song credits need them)
-                        currentTrack = currentQueueTracks.FirstOrDefault(t => t.VideoId == vid)
-                            ?? new YouTubeTrack { VideoId = vid, Title = title, ChannelName = artist, ThumbnailUrl = thumb };
-                        OnTrackStartedAsHost(currentTrack);
-                        UpdateAnimatedArtwork();
-
-                        bool isFav = favoriteTracks.Any(t => t.VideoId == vid);
-                        try { ApplicationData.Current.LocalSettings.Values["CurrentTrackIsFavorite"] = isFav; } catch { }
-                        UpdateHeartButtonsUI(isFav);
-
-                        var existingHistory = historyTracks.FirstOrDefault(t => t.VideoId == vid);
-                        if (existingHistory != null) historyTracks.Remove(existingHistory);
-                        historyTracks.Insert(0, currentTrack);
-                        if (historyTracks.Count > 50) historyTracks.RemoveAt(historyTracks.Count - 1);
-                        var _ = YTMusicWP.Services.DatabaseHelper.AddOrUpdateHistoryAsync(currentTrack);
-
-                        var ignored = UpdateLyricsAsync(title, artist);
-                        UpdateNowPlayingGradient(title, artist, thumb);
-                        if (_isAppleMusicStyle)
-                        {
-                            UpdateAppleMusicCompactHeaders();
-                        }
-                        YTMusicWP.Services.TileService.UpdateNowPlayingWithQueue(title, artist, thumb, currentQueueTracks);
-                        UpdateQueueActiveState();
-                        TriggerAutoplayIfNearingEndAsync(currentTrack);
-
-                        // Restart marquee if NowPlaying is visible
-                        if (NowPlayingView.Visibility == Visibility.Visible)
-                        {
-                            var ignored2 = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () => StartTitleMarquee());
-                        }
-                    }
-                });
+                    });
+                }
             }
+            catch { }
         }
 
         // ── Dynamic & Genre-Based Gradient for Now Playing ──
         private Windows.UI.Color _currentGradientColor = Windows.UI.Color.FromArgb(255, 30, 50, 70);
-        private Windows.UI.Color _currentStatusBarColor = Windows.UI.Color.FromArgb(255, 18, 18, 18);
-        private CancellationTokenSource _statusBarAnimCts;
         private static readonly Dictionary<string, Windows.UI.Color> _dominantColorCache = new Dictionary<string, Windows.UI.Color>();
         private static readonly HttpClient _dominantHttpClient = CreateDominantHttpClient();
         private int _gradientSequence = 0;
@@ -1956,18 +2109,24 @@ namespace YTMusicWP
                 }
             }
 
-            // YouTube CDN video thumbnails: try maxresdefault (1280x720) -> sddefault (640x480) -> hqdefault (480x360)
+            // YouTube CDN video thumbnails: skip maxresdefault (1280x720) on 512MB phones to prevent decode spikes
             if (url.Contains("ytimg.com") || url.Contains("img.youtube.com"))
             {
                 string vidId = ExtractYouTubeVideoId(url);
                 if (!string.IsNullOrEmpty(vidId))
                 {
-                    string[] candidates = new[]
-                    {
-                        "https://i.ytimg.com/vi/" + vidId + "/maxresdefault.jpg",
-                        "https://i.ytimg.com/vi/" + vidId + "/sddefault.jpg",
-                        "https://i.ytimg.com/vi/" + vidId + "/hqdefault.jpg"
-                    };
+                    string[] candidates = Services.MemoryHelper.IsLowMemoryDevice
+                        ? new[]
+                        {
+                            "https://i.ytimg.com/vi/" + vidId + "/hqdefault.jpg",
+                            "https://i.ytimg.com/vi/" + vidId + "/mqdefault.jpg"
+                        }
+                        : new[]
+                        {
+                            "https://i.ytimg.com/vi/" + vidId + "/maxresdefault.jpg",
+                            "https://i.ytimg.com/vi/" + vidId + "/sddefault.jpg",
+                            "https://i.ytimg.com/vi/" + vidId + "/hqdefault.jpg"
+                        };
 
                     for (int i = 0; i < candidates.Length; i++)
                     {
@@ -2019,9 +2178,14 @@ namespace YTMusicWP
 
             var cached = Services.LumiaBlurHelper.GetCached(thumbnailUrl);
             var cachedFaded = Services.LumiaBlurHelper.GetCachedFaded(thumbnailUrl);
-            if (cached != null)
+            float cachedTopLum;
+            var cachedMesh = Services.LumiaBlurHelper.GetCachedMesh(thumbnailUrl, out cachedTopLum);
+            if (cached != null && cachedMesh != null)
             {
                 if (AppleMusicBackdrop != null) AppleMusicBackdrop.Source = cached;
+                if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Source = cachedMesh;
+                ApplyAppleMusicTopLuminance(cachedTopLum);
+                UpdateAppleMusicBackdropLayers();
                 if (cachedFaded != null && AppleMusicArtwork != null)
                 {
                     AppleMusicArtwork.Source = cachedFaded;
@@ -2079,6 +2243,28 @@ namespace YTMusicWP
                             if (!string.IsNullOrEmpty(norm)) _dominantColorCache[norm] = extractedColor;
                         }
                         AnimateGradientTo(extractedColor);
+                    }
+
+                    if (cachedMesh == null)
+                    {
+                        using (var meshStream = new System.IO.MemoryStream(bytes))
+                        {
+                            var meshRes = await Services.LumiaBlurHelper.RenderMeshBackdropAsync(meshStream, thumbnailUrl.GetHashCode());
+                            if (currentSeq != _appleMusicBackdropSeq) return;
+                            if (meshRes != null && meshRes.Bitmap != null)
+                            {
+                                Services.LumiaBlurHelper.PutCachedMesh(thumbnailUrl, meshRes.Bitmap, meshRes.TopLuminance);
+                                if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Source = meshRes.Bitmap;
+                                ApplyAppleMusicTopLuminance(meshRes.TopLuminance);
+                                UpdateAppleMusicBackdropLayers();
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Source = cachedMesh;
+                        ApplyAppleMusicTopLuminance(cachedTopLum);
+                        UpdateAppleMusicBackdropLayers();
                     }
 
                     WriteableBitmap faded = cachedFaded;
@@ -2160,6 +2346,13 @@ namespace YTMusicWP
                             {
                                 var blurred = await Services.LumiaBlurHelper.RenderBlurredAsync(blurStream, blurW, blurH, blurKernel);
                                 Services.LumiaBlurHelper.PutCache(thumbUrl, blurred);
+                            }
+
+                            using (var meshStream = new System.IO.MemoryStream(bytes))
+                            {
+                                var meshRes = await Services.LumiaBlurHelper.RenderMeshBackdropAsync(meshStream, thumbUrl.GetHashCode());
+                                if (meshRes != null && meshRes.Bitmap != null)
+                                    Services.LumiaBlurHelper.PutCachedMesh(thumbUrl, meshRes.Bitmap, meshRes.TopLuminance);
                             }
 
                             int targetFadeSize = AppleMusicFadeSize;
@@ -2274,6 +2467,7 @@ namespace YTMusicWP
                 if (_artworkFade != null && _artworkFade.Opacity > 0) UpdateArtworkFade();
 
                 UpdateDockActiveState(NowPlayingPivot != null && NowPlayingPivot.SelectedIndex > 0 ? NowPlayingPivot.SelectedIndex : -1);
+                UpdateAppleMusicQueuePillsUI();
 
                 bool isVisible = (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible);
                 if (isVisible) UpdateStatusBarColor(true);
@@ -2304,73 +2498,6 @@ namespace YTMusicWP
             }
         }
 
-        private async Task AnimateStatusBarColorAsync(Windows.UI.Color targetColor, int durationMs = 350)
-        {
-            try
-            {
-                if (_statusBarAnimCts != null)
-                {
-                    _statusBarAnimCts.Cancel();
-                    _statusBarAnimCts = null;
-                }
-
-                var cts = new CancellationTokenSource();
-                _statusBarAnimCts = cts;
-
-                var statusBar = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
-                if (statusBar == null) return;
-
-                if (_isAppleMusicStyle && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
-                {
-                    statusBar.BackgroundOpacity = 0.0;
-                    statusBar.ForegroundColor = Windows.UI.Colors.White;
-                    return;
-                }
-
-                var startColor = _currentStatusBarColor;
-                if (startColor.R == targetColor.R && startColor.G == targetColor.G && startColor.B == targetColor.B)
-                {
-                    statusBar.BackgroundColor = targetColor;
-                    statusBar.BackgroundOpacity = 1.0;
-                    statusBar.ForegroundColor = Windows.UI.Colors.White;
-                    return;
-                }
-
-                int steps = 10;
-                int stepDelay = Math.Max(15, durationMs / steps);
-
-                for (int i = 1; i <= steps; i++)
-                {
-                    if (cts.IsCancellationRequested) return;
-
-                    double t = (double)i / steps;
-                    // Smooth cubic ease-in-out (smoothstep: 3t^2 - 2t^3)
-                    t = t * t * (3.0 - 2.0 * t);
-
-                    byte r = (byte)Math.Max(0, Math.Min(255, Math.Round(startColor.R + (targetColor.R - startColor.R) * t)));
-                    byte g = (byte)Math.Max(0, Math.Min(255, Math.Round(startColor.G + (targetColor.G - startColor.G) * t)));
-                    byte b = (byte)Math.Max(0, Math.Min(255, Math.Round(startColor.B + (targetColor.B - startColor.B) * t)));
-
-                    var stepColor = Windows.UI.Color.FromArgb(255, r, g, b);
-                    statusBar.BackgroundColor = stepColor;
-                    statusBar.BackgroundOpacity = 1.0;
-                    statusBar.ForegroundColor = Windows.UI.Colors.White;
-                    _currentStatusBarColor = stepColor;
-
-                    await Task.Delay(stepDelay);
-                }
-
-                if (!cts.IsCancellationRequested)
-                {
-                    statusBar.BackgroundColor = targetColor;
-                    statusBar.BackgroundOpacity = 1.0;
-                    statusBar.ForegroundColor = Windows.UI.Colors.White;
-                    _currentStatusBarColor = targetColor;
-                }
-            }
-            catch { }
-        }
-
         private void UpdateStatusBarColor(bool isNowPlaying, bool animate = true, int durationMs = 350)
         {
             if (!Dispatcher.HasThreadAccess)
@@ -2379,60 +2506,18 @@ namespace YTMusicWP
                 return;
             }
 
-            if (isNowPlaying && _isAppleMusicStyle)
-            {
-                if (_statusBarAnimCts != null)
-                {
-                    _statusBarAnimCts.Cancel();
-                    _statusBarAnimCts = null;
-                }
-                try
-                {
-                    Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().SetDesiredBoundsMode(
-                        Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseCoreWindow);
-                    var statusBar = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
-                    if (statusBar != null)
-                    {
-                        statusBar.BackgroundOpacity = 0.0;
-                        statusBar.ForegroundColor = Windows.UI.Colors.White;
-                    }
-                }
-                catch { }
-                return;
-            }
-
             try
             {
                 Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().SetDesiredBoundsMode(
-                    Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseVisible);
+                    Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseCoreWindow);
+                var statusBar = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
+                if (statusBar != null)
+                {
+                    statusBar.BackgroundOpacity = 0.0;
+                    statusBar.ForegroundColor = Windows.UI.Colors.White;
+                }
             }
             catch { }
-
-            var target = isNowPlaying ? _currentGradientColor : Windows.UI.Color.FromArgb(255, 18, 18, 18);
-            if (animate)
-            {
-                var _ = AnimateStatusBarColorAsync(target, durationMs);
-            }
-            else
-            {
-                if (_statusBarAnimCts != null)
-                {
-                    _statusBarAnimCts.Cancel();
-                    _statusBarAnimCts = null;
-                }
-                try
-                {
-                    var statusBar = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
-                    if (statusBar != null)
-                    {
-                        statusBar.BackgroundColor = target;
-                        statusBar.BackgroundOpacity = 1.0;
-                        statusBar.ForegroundColor = Windows.UI.Colors.White;
-                        _currentStatusBarColor = target;
-                    }
-                }
-                catch { }
-            }
         }
 
         private void UpdateNowPlayingGradient(string title, string artist, string thumbUrl = null)
@@ -2493,12 +2578,12 @@ namespace YTMusicWP
 
             if (_isAppleMusicStyle && !string.IsNullOrEmpty(thumbUrl))
             {
+                // UpdateAppleMusicBackdropAsync downloads the artwork once and extracts + caches the dominant color itself.
                 var ignoredBg = UpdateAppleMusicBackdropAsync(thumbUrl, topColor);
             }
-
-            // Asynchronously extract true dominant color from album artwork in background
-            if (!string.IsNullOrEmpty(thumbUrl))
+            else if (!string.IsNullOrEmpty(thumbUrl))
             {
+                // Default style: asynchronously extract true dominant color from album artwork in background
                 Task.Run(async () =>
                 {
                     var color = await ExtractDominantColorAsync(thumbUrl);
@@ -2507,12 +2592,7 @@ namespace YTMusicWP
                         await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                         {
                             if (currentSeq != _gradientSequence) return;
-                            var dominantColor = color.Value;
-                            AnimateGradientTo(dominantColor);
-                            if (_isAppleMusicStyle && thumbUrl != null)
-                            {
-                                var ignored = UpdateAppleMusicBackdropAsync(thumbUrl, dominantColor);
-                            }
+                            AnimateGradientTo(color.Value);
                         });
                     }
                 });
@@ -2549,6 +2629,112 @@ namespace YTMusicWP
             MiniLyricTranslate.X = 0;
         }
 
+        private string _currentTrackQualityVid = "";
+        private string _currentTrackQualityLabel = "";
+
+        private static string InferLocalAudioQuality(string vidId)
+        {
+            if (string.IsNullOrEmpty(vidId)) return "";
+            string lower = vidId.ToLowerInvariant();
+            if (lower.EndsWith(".m4a") || lower.EndsWith(".aac")) return "AAC";
+            if (lower.EndsWith(".mp3")) return "MP3";
+            if (lower.EndsWith(".flac")) return "FLAC";
+            if (lower.EndsWith(".wav")) return "WAV";
+            return "";
+        }
+
+        private void SetCurrentTrackQuality(string vidId, string label)
+        {
+            if (currentTrack != null && !string.IsNullOrEmpty(vidId) && currentTrack.VideoId != vidId) return;
+            _currentTrackQualityVid = vidId ?? "";
+            _currentTrackQualityLabel = label ?? "";
+            try
+            {
+                var ls = ApplicationData.Current.LocalSettings.Values;
+                ls["CurrentTrackQualityVid"] = _currentTrackQualityVid;
+                ls["CurrentTrackQuality"] = _currentTrackQualityLabel;
+            }
+            catch { }
+            UpdateAppleMusicQualityUI();
+        }
+
+        private void RefreshCurrentTrackQualityFromSettings(string vidId)
+        {
+            try
+            {
+                var ls = ApplicationData.Current.LocalSettings.Values;
+                string sVid = ls.ContainsKey("CurrentTrackQualityVid") ? (ls["CurrentTrackQualityVid"] as string ?? "") : "";
+                string sQual = ls.ContainsKey("CurrentTrackQuality") ? (ls["CurrentTrackQuality"] as string ?? "") : "";
+                if (!string.IsNullOrEmpty(vidId) && sVid == vidId)
+                {
+                    _currentTrackQualityVid = sVid;
+                    _currentTrackQualityLabel = sQual;
+                }
+                else
+                {
+                    _currentTrackQualityVid = vidId ?? "";
+                    _currentTrackQualityLabel = InferLocalAudioQuality(vidId);
+                }
+            }
+            catch
+            {
+                _currentTrackQualityLabel = "";
+            }
+            UpdateAppleMusicQualityUI();
+        }
+
+        private void UpdateAppleMusicQualityUI()
+        {
+            if (AppleMusicQualityPanel == null || AppleMusicQualityText == null) return;
+            if (!_isAppleMusicStyle || string.IsNullOrWhiteSpace(_currentTrackQualityLabel))
+            {
+                AppleMusicQualityPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            AppleMusicQualityText.Text = _currentTrackQualityLabel;
+            AppleMusicQualityPanel.Visibility = Visibility.Visible;
+        }
+
+        private void ApplyAppleMusicTopLuminance(float topLuminance)
+        {
+            if (AppleMusicTopScrimRect == null) return;
+            double cl = topLuminance < 0f ? 0.0 : (topLuminance > 1f ? 1.0 : topLuminance);
+            AppleMusicTopScrimRect.Opacity = 0.16 + (0.65 - 0.16) * cl;
+        }
+
+        private Windows.UI.Xaml.Media.Animation.Storyboard _meshLayerSb;
+
+        private void UpdateAppleMusicBackdropLayers()
+        {
+            if (AppleMusicMeshBackdrop == null || AppleMusicWash == null) return;
+            if (!_isAppleMusicStyle)
+            {
+                AppleMusicMeshBackdrop.Visibility = Visibility.Collapsed;
+                return;
+            }
+            bool showMesh = (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0) && AppleMusicMeshBackdrop.Source != null;
+            AppleMusicMeshBackdrop.Visibility = Visibility.Visible;
+
+            if (_meshLayerSb != null) { try { _meshLayerSb.Stop(); } catch { } _meshLayerSb = null; }
+            var sb = new Windows.UI.Xaml.Media.Animation.Storyboard();
+            var dur = new Duration(TimeSpan.FromMilliseconds(260));
+            var meshAnim = new Windows.UI.Xaml.Media.Animation.DoubleAnimation
+            {
+                To = showMesh ? 1.0 : 0.0,
+                Duration = dur
+            };
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(meshAnim, AppleMusicMeshBackdrop);
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(meshAnim, "Opacity");
+            sb.Children.Add(meshAnim);
+            _meshLayerSb = sb;
+            sb.Begin();
+
+            if (_artworkFade != null && _artworkFade.Opacity > 0)
+            {
+                var ignored = Dispatcher.RunAsync(CoreDispatcherPriority.Low, UpdateArtworkFade);
+            }
+        }
+
         public void ForceUpdateLyricUI(int oldIndex = -1)
         {
             if (currentLyricIndex < 0 || currentLyricIndex >= currentLyrics.Count) return;
@@ -2575,8 +2761,9 @@ namespace YTMusicWP
                     }
                 }
                 catch { }
+                TimeSpan effPos = ApplyLyricsOffset(currentPos);
                 // Lines sung together with the new current one (duet, background vocals) — also after a seek
-                RefreshLitLines(currentPos);
+                RefreshLitLines(effPos);
                 bool oldStillLit = oldIndex != currentLyricIndex && IsLyricLineLit(oldIndex);
 
                 UpdateLyricsVisualState(oldIndex);
@@ -2585,7 +2772,7 @@ namespace YTMusicWP
                 {
                     ResetWordInlines(oldIndex, isFullscreen);
                 }
-                UpdateActiveLineWordProgress(currentPos, isFullscreen);
+                UpdateActiveLineWordProgress(effPos, isFullscreen);
 
                 if (!_isAppleMusicStyle && !isFullscreen)
                 {
@@ -2659,7 +2846,7 @@ namespace YTMusicWP
                     {
                         var container = targetListView.ContainerFromIndex(i) as FrameworkElement;
                         if (container == null) continue;
-                        if (container.RenderTransform != null) container.RenderTransform = null;
+                        if (container.RenderTransform is Windows.UI.Xaml.Media.ScaleTransform) container.RenderTransform = null;
                         if (container.Opacity != 1.0) container.Opacity = 1.0;
                     }
                 }
@@ -2677,6 +2864,7 @@ namespace YTMusicWP
                 }
                 
                 var activeContainer = targetListView.ContainerFromIndex(currentLyricIndex) as FrameworkElement;
+                bool wasRealized = activeContainer != null;
                 if (activeContainer == null)
                 {
                     targetListView.ScrollIntoView(currentLyrics[currentLyricIndex]);
@@ -2695,20 +2883,22 @@ namespace YTMusicWP
                 
                 if (scrollViewer != null && activeContainer != null)
                 {
-                    var transform = activeContainer.TransformToVisual(scrollViewer);
-                    var lyricPos = transform.TransformPoint(new Point(0, 0));
-                    double targetOff = scrollViewer.VerticalOffset + lyricPos.Y - (scrollViewer.ViewportHeight / 2.0) + (activeContainer.ActualHeight / 2.0);
-                    targetOff = Math.Max(0, Math.Min(targetOff, scrollViewer.ScrollableHeight));
-                    if (Math.Abs(scrollViewer.VerticalOffset - targetOff) > 1.0)
-                    {
-                        scrollViewer.ChangeView(null, targetOff, null, false);
-                    }
+                    ScrollLyricLineIntoView(targetListView, scrollViewer, activeContainer, oldIndex, currentLyricIndex, wasRealized, isFullscreen);
                 }
             }
             
             if (isMainScreenVisible)
             {
-                UpdateMiniLyric(currentLyrics[MiniLyricIndex()].Text, force: true);
+                if (_isAppleMusicStyle)
+                {
+                    TimeSpan stripPos = TimeSpan.Zero;
+                    try { if (_appMediaPlayer != null) stripPos = _appMediaPlayer.Position; } catch { }
+                    UpdateAppleMusicLyricStrip(ApplyLyricsOffset(stripPos), force: true);
+                }
+                else
+                {
+                    UpdateMiniLyric(currentLyrics[MiniLyricIndex()].Text, force: true);
+                }
             }
             else
             {
@@ -2717,6 +2907,7 @@ namespace YTMusicWP
                     _miniLyricMarqueeStoryboard.Stop();
                     _miniLyricMarqueeStoryboard = null;
                 }
+                StopAppleMusicLyricStripMarquee();
             }
         }
 
@@ -2724,7 +2915,10 @@ namespace YTMusicWP
 
         private async void UpdateMiniLyric(string newLyric, bool force = false)
         {
-            if (MiniLyricText.Text == newLyric && !force) return;
+            try
+            {
+                if (MiniLyricText == null || MiniLyricStack == null || MiniLyricCanvas == null) return;
+                if (MiniLyricText.Text == newLyric && !force) return;
 
             int curSeq = ++_miniLyricSeq;
 
@@ -2806,10 +3000,12 @@ namespace YTMusicWP
                 _miniLyricMarqueeStoryboard.BeginTime = TimeSpan.FromSeconds(1.5);
                 _miniLyricMarqueeStoryboard.Begin();
             }
-            else
-            {
-                MiniLyricText2.Visibility = Visibility.Collapsed;
+                else
+                {
+                    MiniLyricText2.Visibility = Visibility.Collapsed;
+                }
             }
+            catch { }
         }
 
         private FrameworkElement _lastOutContainer;
