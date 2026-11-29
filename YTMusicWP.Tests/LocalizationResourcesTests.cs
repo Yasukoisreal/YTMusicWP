@@ -56,7 +56,6 @@ namespace YTMusicWP.Tests
             { Key("MainPage.xaml", "@2026 YTMusicWP v2.4.0 Yasukoisreal"), "product name and version in the about footer" },
             { Key("MainPage.xaml", "A+"), "lyric size control: a symbol, not a word" },
             { Key("MainPage.xaml", "A-"), "lyric size control: a symbol, not a word" },
-            { Key("MainPage.xaml", "OPUS"), "audio codec badge" },
             { Key("ListenTogetherPanel.xaml", "The Meowery · Poland"), "the default room server's own name" },
             { Key("ListenTogetherPanel.xaml", "wss://..."), "an example URL" },
             { Key("SettingsView.xaml", "fm"), "the Last.fm mark" },

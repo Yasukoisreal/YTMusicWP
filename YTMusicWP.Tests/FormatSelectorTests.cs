@@ -114,8 +114,11 @@ namespace YTMusicWP.Tests
         public void IsLiveStreamUrl_CorrectlyDetectsLivePatterns()
         {
             Assert.IsTrue(FormatSelector.IsLiveStreamUrl("https://example.com/play?live=1"));
+            Assert.IsTrue(FormatSelector.IsLiveStreamUrl("https://example.com/play?foo=bar&live=1&baz=2"));
             Assert.IsTrue(FormatSelector.IsLiveStreamUrl("https://example.com/live/1/stream"));
             Assert.IsFalse(FormatSelector.IsLiveStreamUrl("https://example.com/play?id=12345"));
+            Assert.IsFalse(FormatSelector.IsLiveStreamUrl("https://example.com/play?keepalive=1"));
+            Assert.IsFalse(FormatSelector.IsLiveStreamUrl("https://example.com/olive/1/stream"));
             Assert.IsFalse(FormatSelector.IsLiveStreamUrl(null));
         }
 
@@ -141,12 +144,28 @@ namespace YTMusicWP.Tests
             var formats = new List<StreamFormatInfo>
             {
                 new StreamFormatInfo(137, "https://googlevideo.com/1080p_video_only", "video/mp4", 4000000),
-                new StreamFormatInfo(136, "https://googlevideo.com/720p_video_only", "video/mp4", 2000000)
+                new StreamFormatInfo(136, "https://googlevideo.com/720p_video_only", "video/mp4", 2000000),
+                new StreamFormatInfo(394, "https://googlevideo.com/144p_av1_only", "video/mp4; codecs=\"av01.0.00M.08\"", 100000)
             };
 
             var selected = FormatSelector.SelectBestFormat(formats, AudioQualityPreference.Medium);
 
             Assert.IsNull(selected);
+        }
+
+        [TestMethod]
+        public void FormatAudioQualityLabel_AudioStreams_FormatsKbpsAndKhz()
+        {
+            Assert.AreEqual("128 kbps \u00B7 44.1 kHz", FormatSelector.FormatAudioQualityLabel(140, "audio/mp4", 128400, 44100));
+            Assert.AreEqual("256 kbps \u00B7 48 kHz", FormatSelector.FormatAudioQualityLabel(141, "audio/mp4", 256000, 48000));
+            Assert.AreEqual("48 kbps \u00B7 22.05 kHz", FormatSelector.FormatAudioQualityLabel(139, "audio/mp4", 48000, 22050));
+        }
+
+        [TestMethod]
+        public void FormatAudioQualityLabel_MuxedItag18_NeverMisreportsCombinedVideoBitrate()
+        {
+            Assert.AreEqual("AAC \u00B7 44.1 kHz", FormatSelector.FormatAudioQualityLabel(18, "video/mp4", 512000, 44100));
+            Assert.AreEqual("LIVE", FormatSelector.FormatAudioQualityLabel(0, null, 0, 0, isLive: true));
         }
     }
 }

@@ -80,6 +80,7 @@ namespace YTMusicWP.Tests
             Assert.IsFalse(TrackDurationParser.TryParseDuration("invalid:text", out sec));
             Assert.IsFalse(TrackDurationParser.TryParseDuration("-15", out sec));
             Assert.IsFalse(TrackDurationParser.TryParseDuration("3:65", out sec)); // Invalid seconds >= 60
+            Assert.IsFalse(TrackDurationParser.TryParseDuration("PT", out sec));   // Empty ISO-8601 duration
         }
 
         [TestMethod]

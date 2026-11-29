@@ -129,5 +129,62 @@ namespace YTMusicWP.Tests
             Assert.AreEqual(-1, Mp4KeyframeParser.ReadAvcLevel(BuildMoov()));
             Assert.AreEqual(-1, Mp4KeyframeParser.ReadAvcLevel(null));
         }
+
+        [TestMethod]
+        public void StripAudioTracksInPlace_TurnsSounTrakIntoFree_PreservesVideoAndLength()
+        {
+            var moov = BuildMoov(withAudioFirst: true);
+            var file = Box("ftyp", Encoding.ASCII.GetBytes("mp42"), U32(0)).Concat(Box("mdat", new byte[32])).Concat(moov).ToArray();
+            int originalLength = file.Length;
+
+            Assert.IsTrue(Mp4KeyframeParser.StripAudioTracksInPlace(file));
+            Assert.AreEqual(originalLength, file.Length);
+            Assert.IsFalse(Mp4KeyframeParser.StripAudioTracksInPlace(file)); // idempotent once stripped
+
+            // Extract modified moov and verify video track still parses cleanly
+            int moovStart = originalLength - moov.Length;
+            var strippedMoov = new byte[moov.Length];
+            Array.Copy(file, moovStart, strippedMoov, 0, moov.Length);
+            var info = Mp4KeyframeParser.ParseMoov(strippedMoov);
+            Assert.IsNotNull(info);
+            CollectionAssert.AreEqual(new[] { 0.0, 2.0, 4.0, 6.0, 8.0 }, info.KeyframeSeconds.Select(k => Math.Round(k, 6)).ToArray());
+        }
+
+        [TestMethod]
+        public void StripAudioTracksInStream_TurnsSounTrakIntoFree_WithoutFullBuffer()
+        {
+            var moov = BuildMoov(withAudioFirst: true);
+            var file = Box("ftyp", Encoding.ASCII.GetBytes("mp42"), U32(0)).Concat(Box("mdat", new byte[64])).Concat(moov).ToArray();
+            using (var ms = new System.IO.MemoryStream(file))
+            {
+                Assert.IsTrue(Mp4KeyframeParser.StripAudioTracksInStream(ms));
+                Assert.IsFalse(Mp4KeyframeParser.StripAudioTracksInStream(ms));
+            }
+            var strippedMoov = new byte[moov.Length];
+            Array.Copy(file, file.Length - moov.Length, strippedMoov, 0, moov.Length);
+            var info = Mp4KeyframeParser.ParseMoov(strippedMoov);
+            Assert.IsNotNull(info);
+            CollectionAssert.AreEqual(new[] { 0.0, 2.0, 4.0, 6.0, 8.0 }, info.KeyframeSeconds.Select(k => Math.Round(k, 6)).ToArray());
+        }
+
+        [TestMethod]
+        public void ParseMoov_TruncatedOrOverflowCounts_DoesNotThrow()
+        {
+            var corruptStts = FullBox("stts", 0, Table(0x00FFFFFF));
+            var corruptStss = FullBox("stss", 0, Table(0x00FFFFFF));
+            var corruptMvhd = FullBox("mvhd", 0, new byte[4]);
+            var trak = Box("trak", Box("mdia",
+                FullBox("mdhd", 0, Table(0, 0, 15360, 153600, 0)),
+                FullBox("hdlr", 0, Table(0), Encoding.ASCII.GetBytes("vide"), new byte[13]),
+                Box("minf", Box("stbl", corruptStts, corruptStss))));
+            var corruptMoov = Box("moov", corruptMvhd, trak);
+
+            var info = Mp4KeyframeParser.ParseMoov(corruptMoov);
+            Assert.IsNull(info);
+
+            long offset, size;
+            var truncatedExtSize = new byte[] { 0, 0, 0, 1, (byte)'m', (byte)'o', (byte)'o', (byte)'v', 0, 0 };
+            Assert.IsFalse(Mp4KeyframeParser.TryFindMoov(truncatedExtSize, truncatedExtSize.Length, out offset, out size));
+        }
     }
 }
