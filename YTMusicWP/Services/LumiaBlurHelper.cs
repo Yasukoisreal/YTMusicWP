@@ -21,12 +21,20 @@ namespace YTMusicWP.Services
         private static readonly string[] _fadedCacheKeys = new string[6];
         private static readonly WriteableBitmap[] _fadedCacheValues = new WriteableBitmap[6];
 
+        // Mesh backdrop cache: max 6 entries (tiny ~16KB bitmaps + topLuminance)
+        private static readonly string[] _meshCacheKeys = new string[6];
+        private static readonly WriteableBitmap[] _meshCacheValues = new WriteableBitmap[6];
+        private static readonly float[] _meshTopLuminances = new float[6];
+
         public static void ClearCache()
         {
             Array.Clear(_cacheKeys, 0, _cacheKeys.Length);
             Array.Clear(_cacheValues, 0, _cacheValues.Length);
             Array.Clear(_fadedCacheKeys, 0, _fadedCacheKeys.Length);
             Array.Clear(_fadedCacheValues, 0, _fadedCacheValues.Length);
+            Array.Clear(_meshCacheKeys, 0, _meshCacheKeys.Length);
+            Array.Clear(_meshCacheValues, 0, _meshCacheValues.Length);
+            Array.Clear(_meshTopLuminances, 0, _meshTopLuminances.Length);
         }
 
         private static string NormalizeKey(string key)
@@ -144,6 +152,64 @@ namespace YTMusicWP.Services
             _fadedCacheValues[0] = bitmap;
         }
 
+        public static WriteableBitmap GetCachedMesh(string key, out float topLuminance)
+        {
+            topLuminance = 0.5f;
+            string normKey = NormalizeKey(key);
+            int max = MaxCacheSize;
+            for (int i = 0; i < max; i++)
+            {
+                if (_meshCacheKeys[i] == normKey && _meshCacheValues[i] != null)
+                {
+                    var val = _meshCacheValues[i];
+                    float lum = _meshTopLuminances[i];
+                    if (i > 0)
+                    {
+                        for (int j = i; j > 0; j--)
+                        {
+                            _meshCacheKeys[j] = _meshCacheKeys[j - 1];
+                            _meshCacheValues[j] = _meshCacheValues[j - 1];
+                            _meshTopLuminances[j] = _meshTopLuminances[j - 1];
+                        }
+                        _meshCacheKeys[0] = normKey;
+                        _meshCacheValues[0] = val;
+                        _meshTopLuminances[0] = lum;
+                    }
+                    topLuminance = lum;
+                    return val;
+                }
+            }
+            return null;
+        }
+
+        public static void PutCachedMesh(string key, WriteableBitmap bitmap, float topLuminance)
+        {
+            if (string.IsNullOrEmpty(key) || bitmap == null) return;
+            string normKey = NormalizeKey(key);
+            int max = MaxCacheSize;
+
+            int existingIdx = -1;
+            for (int i = 0; i < max; i++)
+            {
+                if (_meshCacheKeys[i] == normKey)
+                {
+                    existingIdx = i;
+                    break;
+                }
+            }
+
+            int end = (existingIdx != -1) ? existingIdx : Math.Min(max - 1, _meshCacheKeys.Length - 1);
+            for (int j = end; j > 0; j--)
+            {
+                _meshCacheKeys[j] = _meshCacheKeys[j - 1];
+                _meshCacheValues[j] = _meshCacheValues[j - 1];
+                _meshTopLuminances[j] = _meshTopLuminances[j - 1];
+            }
+            _meshCacheKeys[0] = normKey;
+            _meshCacheValues[0] = bitmap;
+            _meshTopLuminances[0] = topLuminance;
+        }
+
         private static CropFilter GetCenterCropFilter(double srcW, double srcH)
         {
             if (srcW <= 0 || srcH <= 0 || Math.Abs(srcW - srcH) <= 2)
@@ -190,7 +256,8 @@ namespace YTMusicWP.Services
         public static async Task<WriteableBitmap> RenderBlurredAsync(
             Stream source, int targetWidth, int targetHeight, int kernelSize)
         {
-            if (source != null && source.CanSeek) source.Position = 0;
+            if (source == null || targetWidth <= 0 || targetHeight <= 0) return null;
+            if (source.CanSeek) source.Position = 0;
             var bitmap = new WriteableBitmap(targetWidth, targetHeight);
             using (var imageSource = new StreamImageSource(source))
             {
@@ -236,7 +303,8 @@ namespace YTMusicWP.Services
         public static async Task<WriteableBitmap> RenderFadedArtworkAsync(
             Stream source, int targetWidth, int targetHeight, int fadeHeight, int fadeEndY = 0)
         {
-            if (source != null && source.CanSeek) source.Position = 0;
+            if (source == null || targetWidth <= 0 || targetHeight <= 0) return null;
+            if (source.CanSeek) source.Position = 0;
             var bitmap = new WriteableBitmap(targetWidth, targetHeight);
             using (var imageSource = new StreamImageSource(source))
             {
@@ -324,6 +392,66 @@ namespace YTMusicWP.Services
             }
 
             return bitmap;
+        }
+
+        public sealed class MeshRenderResult
+        {
+            public WriteableBitmap Bitmap { get; set; }
+            public float TopLuminance { get; set; }
+        }
+
+        /// <summary>
+        /// Renders SimpMusic 2.6.0's 6x6 smoothstep HSL-lifted mesh backdrop into a compact 48x84 WriteableBitmap (~16 KB)
+        /// and returns the un-lifted top band luminance (0..1) for adaptive status bar scrim opacity.
+        /// </summary>
+        public static async Task<MeshRenderResult> RenderMeshBackdropAsync(Stream source, int seed)
+        {
+            if (source == null) return null;
+            if (source.CanSeek) source.Position = 0;
+
+            const int sampleSize = 120;
+            var sampleBmp = new WriteableBitmap(sampleSize, sampleSize);
+            using (var imageSource = new StreamImageSource(source))
+            {
+                var info = await imageSource.GetInfoAsync();
+                var cropFilter = GetCenterCropFilter(info.ImageSize.Width, info.ImageSize.Height);
+                if (cropFilter != null)
+                {
+                    using (var filterEffect = new FilterEffect(imageSource))
+                    {
+                        filterEffect.Filters = new IFilter[] { cropFilter };
+                        using (var renderer = new WriteableBitmapRenderer(filterEffect, sampleBmp, OutputOption.Stretch))
+                        {
+                            await renderer.RenderAsync();
+                        }
+                    }
+                }
+                else
+                {
+                    using (var renderer = new WriteableBitmapRenderer(imageSource, sampleBmp, OutputOption.Stretch))
+                    {
+                        await renderer.RenderAsync();
+                    }
+                }
+            }
+
+            if (sampleBmp.PixelBuffer == null) return null;
+            byte[] srcPx = sampleBmp.PixelBuffer.ToArray();
+            var mesh = AppleMusicMeshGenerator.BuildMeshFromBgraPixels(srcPx, sampleSize, sampleSize, seed);
+            if (mesh == null) return null;
+
+            var outBmp = new WriteableBitmap(mesh.Width, mesh.Height);
+            using (var outStream = outBmp.PixelBuffer.AsStream())
+            {
+                outStream.Write(mesh.MeshBgraPixels, 0, mesh.MeshBgraPixels.Length);
+            }
+            outBmp.Invalidate();
+
+            return new MeshRenderResult
+            {
+                Bitmap = outBmp,
+                TopLuminance = mesh.TopLuminance
+            };
         }
     }
 }

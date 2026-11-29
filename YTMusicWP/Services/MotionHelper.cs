@@ -450,6 +450,15 @@ namespace YTMusicWP.Services
 
         public bool IsRunning { get { return _running != null; } }
 
+        public void Cancel()
+        {
+            if (_running == null) return;
+            var old = _running;
+            _running = null;
+            _runningProps = null;
+            try { old.Stop(); } catch { }
+        }
+
         public void Animate(int durationMs, EasingMode mode, Action completed, params MotionProp[] props)
         {
             Animate(durationMs, new CubicEase { EasingMode = mode }, completed, props);

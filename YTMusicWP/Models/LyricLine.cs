@@ -54,7 +54,7 @@ namespace YTMusicWP
         private SolidColorBrush _colorBrush = _defaultLyricBrush;
         public SolidColorBrush ColorBrush { get { return _colorBrush; } set { if (!object.ReferenceEquals(_colorBrush, value)) { _colorBrush = value; OnPropertyChanged("ColorBrush"); } } }
 
-        private double _fontSize = 22;
+        private double _fontSize = 28;
         public double FontSize { get { return _fontSize; } set { if (Math.Abs(_fontSize - value) > 0.001) { _fontSize = value; OnPropertyChanged("FontSize"); } } }
 
         private double _opacity = 0.5;

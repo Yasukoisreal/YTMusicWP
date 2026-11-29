@@ -16,6 +16,7 @@ namespace YTMusicWP.Controls
         public event RoutedEventHandler GoToArtistClick;
         public event RoutedEventHandler GoToRadioClick;
         public event RoutedEventHandler SongCreditsClick;
+        public event RoutedEventHandler CommentsClick;
         public event RoutedEventHandler PlaybackSpeedClick;
         public event RoutedEventHandler SleepTimerClick;
         public event RoutedEventHandler ShareClick;
@@ -75,6 +76,7 @@ namespace YTMusicWP.Controls
         private void GoToArtist_Click(object sender, RoutedEventArgs e) { Raise(GoToArtistClick, sender, e); }
         private void GoToRadio_Click(object sender, RoutedEventArgs e) { Raise(GoToRadioClick, sender, e); }
         private void SongCredits_Click(object sender, RoutedEventArgs e) { Raise(SongCreditsClick, sender, e); }
+        private void Comments_Click(object sender, RoutedEventArgs e) { Raise(CommentsClick, sender, e); }
         private void PlaybackSpeed_Click(object sender, RoutedEventArgs e) { Raise(PlaybackSpeedClick, sender, e); }
         private void SleepTimer_Click(object sender, RoutedEventArgs e) { Raise(SleepTimerClick, sender, e); }
         private void Share_Click(object sender, RoutedEventArgs e) { Raise(ShareClick, sender, e); }

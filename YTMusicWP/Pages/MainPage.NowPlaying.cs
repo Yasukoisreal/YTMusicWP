@@ -34,20 +34,24 @@ namespace YTMusicWP
 
         private async void MenuLikeNowPlaying_Click(object sender, RoutedEventArgs e)
         {
-            // Captured: the song can change (or currentTrack become null) while the token loads
-            var track = currentTrack;
-            if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
-            NowPlayingMenuDialog.Hide();
-
-            string token = await GetAccessTokenAsync();
-            if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
+            try
             {
-                ShowToast(Services.Loc.T("Toast_LoginToLike", "Login required to Like"));
-                return;
-            }
+                // Captured: the song can change (or currentTrack become null) while the token loads
+                var track = currentTrack;
+                if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
+                NowPlayingMenuDialog.Hide();
 
-            bool success = await InnerTubeClient.LikeVideoAsync(track.VideoId, token);
-            ShowToast(success ? "Added to Liked Songs!" : "Failed to Like song");
+                string token = await GetAccessTokenAsync();
+                if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
+                {
+                    ShowToast(Services.Loc.T("Toast_LoginToLike", "Login required to Like"));
+                    return;
+                }
+
+                bool success = await InnerTubeClient.LikeVideoAsync(track.VideoId, token);
+                ShowToast(success ? "Added to Liked Songs!" : "Failed to Like song");
+            }
+            catch { }
         }
 
         private void MenuAddToPlaylistNowPlaying_Click(object sender, RoutedEventArgs e)
@@ -62,24 +66,29 @@ namespace YTMusicWP
 
         private async void MenuWatchLaterNowPlaying_Click(object sender, RoutedEventArgs e)
         {
-            var track = currentTrack;
-            if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
-            NowPlayingMenuDialog.Hide();
-
-            string token = await GetAccessTokenAsync();
-            if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
+            try
             {
-                ShowToast(Services.Loc.T("Toast_LoginWatchLater", "Login required for Watch Later"));
-                return;
-            }
+                var track = currentTrack;
+                if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
+                NowPlayingMenuDialog.Hide();
 
-            bool success = await AddToWatchLaterAsync(track.VideoId);
-            ShowToast(success ? "Added to Watch Later!" : "Failed to add to Watch Later");
+                string token = await GetAccessTokenAsync();
+                if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth)
+                {
+                    ShowToast(Services.Loc.T("Toast_LoginWatchLater", "Login required for Watch Later"));
+                    return;
+                }
+
+                bool success = await AddToWatchLaterAsync(track.VideoId);
+                ShowToast(success ? "Added to Watch Later!" : "Failed to add to Watch Later");
+            }
+            catch { }
         }
 
         private void IncreaseLyricsSize_Click(object sender, RoutedEventArgs e)
         {
-            if (_lyricFontSize < 36)
+            NotifyLyricsControlsInteraction();
+            if (_lyricFontSize < 40)
             {
                 _lyricFontSize += 2;
                 RefreshLyricsSize();
@@ -89,6 +98,7 @@ namespace YTMusicWP
 
         private void DecreaseLyricsSize_Click(object sender, RoutedEventArgs e)
         {
+            NotifyLyricsControlsInteraction();
             if (_lyricFontSize > 14)
             {
                 _lyricFontSize -= 2;
@@ -129,6 +139,8 @@ namespace YTMusicWP
             Services.MemoryHelper.Mark("NowPlaying");
             _isClosingNowPlaying = false;
             _nowPlayingShownAt = DateTime.UtcNow;
+            // Keep underlying SearchBox out of tab/focus resolution while Now Playing overlays main tabs
+            if (SearchBox != null) SearchBox.IsTabStop = false;
             // Also covers the view having been collapsed directly (Go to artist): the slide-up then starts off-screen again
             Services.MotionHelper.PrepareSlideIn(NowPlayingView, NowPlayingTransform, SlideUpStoryboard, SlideDownStoryboard);
             ApplyNowPlayingStyle();
@@ -164,12 +176,19 @@ namespace YTMusicWP
         private async void RestoreSearchBoxFocus()
         {
             await Task.Delay(500);
-            if (SearchBox != null) SearchBox.IsTabStop = true;
+            bool covered = (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible && !_isClosingNowPlaying)
+                || (FullscreenLyricsView != null && FullscreenLyricsView.Visibility == Visibility.Visible)
+                || (NowPlayingMenuDialog != null && NowPlayingMenuDialog.IsOpen)
+                || (CommentsSheetDialog != null && CommentsSheetDialog.IsOpen);
+            if (SearchBox != null && !covered) SearchBox.IsTabStop = true;
         }
 
         private void CloseNowPlaying_Click(object sender, RoutedEventArgs e)
         {
             StopAnimatedArtwork();
+            StopLyricsStagger();
+            StopLyricsFocusTransitions();
+            ResetLyricsAutoHideToVisible(stopTimer: true);
             // Block SearchBox focus BEFORE any panel changes
             if (SearchBox != null) SearchBox.IsTabStop = false;
             
@@ -217,18 +236,22 @@ namespace YTMusicWP
         /// <summary>Like, dislike and view counts (Return YouTube Dislike) under the artist in the Now Playing menu.</summary>
         private async void ShowTrackVotesAsync(YouTubeTrack track)
         {
-            var label = NowPlayingMenuDialog.MenuVotes;
-            label.Visibility = Visibility.Collapsed;
-            if (track == null || track.IsLive) return;
+            try
+            {
+                var label = NowPlayingMenuDialog.MenuVotes;
+                label.Visibility = Visibility.Collapsed;
+                if (track == null || track.IsLive) return;
 
-            var votes = await Services.ReturnYouTubeDislikeApi.GetVotesAsync(track.VideoId, System.Threading.CancellationToken.None);
-            // The song changed while the counts loaded: they belong to the old one
-            if (votes == null || currentTrack != track) return;
+                var votes = await Services.ReturnYouTubeDislikeApi.GetVotesAsync(track.VideoId, System.Threading.CancellationToken.None);
+                // The song changed while the counts loaded: they belong to the old one
+                if (votes == null || currentTrack != track) return;
 
-            label.Text = Services.ReturnYouTubeDislikeApi.Compact(votes.Likes) + " likes · "
-                + Services.ReturnYouTubeDislikeApi.Compact(votes.Dislikes) + " dislikes · "
-                + Services.ReturnYouTubeDislikeApi.Compact(votes.Views) + " views";
-            label.Visibility = Visibility.Visible;
+                label.Text = Services.ReturnYouTubeDislikeApi.Compact(votes.Likes) + " likes · "
+                    + Services.ReturnYouTubeDislikeApi.Compact(votes.Dislikes) + " dislikes · "
+                    + Services.ReturnYouTubeDislikeApi.Compact(votes.Views) + " views";
+                label.Visibility = Visibility.Visible;
+            }
+            catch { }
         }
 
         private void CloseNowPlayingMenu_Click(object sender, RoutedEventArgs e)
@@ -244,32 +267,36 @@ namespace YTMusicWP
 
         private async void MenuDownloadNowPlaying_Click(object sender, RoutedEventArgs e)
         {
-            CloseNowPlayingMenu_Click(null, null);
-            var track = currentTrack;
-            if (track == null) return;
-            if (!IsTrackDownloaded(track))
+            try
             {
-                await DownloadTrackAsync(track);
-                return;
+                CloseNowPlayingMenu_Click(null, null);
+                var track = currentTrack;
+                if (track == null) return;
+                if (!IsTrackDownloaded(track))
+                {
+                    await DownloadTrackAsync(track);
+                    return;
+                }
+
+                // "Downloaded" state: tapping it removes the download, after confirmation
+                bool isLocal = track.VideoId.StartsWith("LOCAL:");
+                var confirm = new Windows.UI.Popups.MessageDialog(
+                    isLocal ? "Delete \"" + track.Title + "\" from this device?"
+                            : "Remove the downloaded copy of \"" + track.Title + "\"? You can still stream it.",
+                    "Remove download");
+                confirm.Commands.Add(new Windows.UI.Popups.UICommand("Remove") { Id = 0 });
+                confirm.Commands.Add(new Windows.UI.Popups.UICommand("Cancel") { Id = 1 });
+                confirm.DefaultCommandIndex = 1;
+                confirm.CancelCommandIndex = 1;
+                var choice = await confirm.ShowAsync();
+                if (choice == null || (int)choice.Id != 0) return;
+
+                if (isLocal)
+                    await DeleteLocalTrackAsync(track);
+                else
+                    await RemoveDownloadedCopyAsync(track);
             }
-
-            // "Downloaded" state: tapping it removes the download, after confirmation
-            bool isLocal = track.VideoId.StartsWith("LOCAL:");
-            var confirm = new Windows.UI.Popups.MessageDialog(
-                isLocal ? "Delete \"" + track.Title + "\" from this device?"
-                        : "Remove the downloaded copy of \"" + track.Title + "\"? You can still stream it.",
-                "Remove download");
-            confirm.Commands.Add(new Windows.UI.Popups.UICommand("Remove") { Id = 0 });
-            confirm.Commands.Add(new Windows.UI.Popups.UICommand("Cancel") { Id = 1 });
-            confirm.DefaultCommandIndex = 1;
-            confirm.CancelCommandIndex = 1;
-            var choice = await confirm.ShowAsync();
-            if (choice == null || (int)choice.Id != 0) return;
-
-            if (isLocal)
-                await DeleteLocalTrackAsync(track);
-            else
-                await RemoveDownloadedCopyAsync(track);
+            catch { }
         }
 
         private void DotPlayer_Tapped(object sender, TappedRoutedEventArgs e)
@@ -327,10 +354,28 @@ namespace YTMusicWP
             if (_isAppleMusicStyle)
             {
                 UpdateDockActiveState(NowPlayingPivot.SelectedIndex == 0 ? -1 : NowPlayingPivot.SelectedIndex);
+                UpdateAppleMusicBackdropLayers();
+                bool isMain = idx == 0;
                 if (AppleMusicMainTitleRow != null)
-                    AppleMusicMainTitleRow.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+                    AppleMusicMainTitleRow.Visibility = isMain ? Visibility.Visible : Visibility.Collapsed;
+                if (AppleMusicLyricStripBorder != null)
+                    AppleMusicLyricStripBorder.Visibility = isMain ? Visibility.Visible : Visibility.Collapsed;
                 if (AppleMusicArtworkGrid != null)
-                    AppleMusicArtworkGrid.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+                    AppleMusicArtworkGrid.Visibility = isMain ? Visibility.Visible : Visibility.Collapsed;
+                if (isMain)
+                {
+                    TimeSpan curStripPos = TimeSpan.Zero;
+                    try { if (_appMediaPlayer != null) curStripPos = _appMediaPlayer.Position; } catch { }
+                    UpdateAppleMusicLyricStrip(ApplyLyricsOffset(curStripPos), force: true);
+                }
+                else
+                {
+                    StopAppleMusicLyricStripMarquee();
+                }
+            }
+            if (idx != 1)
+            {
+                StopLyricsStagger();
             }
 
             if (idx == 0 && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
@@ -354,6 +399,9 @@ namespace YTMusicWP
             
             ForceUpdateLyricUI();
             UpdateWordTimerState();
+            UpdateAppleMusicLyricsPadding();
+            UpdateLyricsAutoHideForCurrentTab();
+            UpdateCanvasControlsAutoHideState();
         }
 
         private void SlideDownStoryboard_Completed(object sender, object e)
@@ -540,7 +588,7 @@ namespace YTMusicWP
                     var pt = playlist.Tracks.FirstOrDefault(t => t.VideoId == track.VideoId);
                     if (pt != null) playlist.Tracks.Remove(pt);
                 }
-                SavePlaylistsAsync();
+                await SavePlaylistsAsync();
 
                 // Update track count in Downloaded Songs view if currently viewing it
                 if (PlaylistDetailsView.Visibility == Visibility.Visible && PlaylistDetailsTitle.Text == "Downloaded Songs")
@@ -571,8 +619,11 @@ namespace YTMusicWP
                 }
                 else
                 {
+                    StopAnimatedArtwork();
+                    ResetLyricsAutoHideToVisible(stopTimer: true);
                     NowPlayingView.Visibility = Visibility.Collapsed;
                     UpdateStatusBarColor(false, animate: false);
+                    RestoreSearchBoxFocus();
                     OpenArtistProfile(currentTrack.ChannelId, artists.Count == 1 ? artists[0] : artistStr);
                 }
             }
@@ -596,8 +647,11 @@ namespace YTMusicWP
 
             if (!string.IsNullOrEmpty(artistName))
             {
+                StopAnimatedArtwork();
+                ResetLyricsAutoHideToVisible(stopTimer: true);
                 NowPlayingView.Visibility = Visibility.Collapsed;
                 UpdateStatusBarColor(false, animate: false);
+                RestoreSearchBoxFocus();
 
                 var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
                 string cachedChId = localSettings["AvatarChId_" + artistName.ToLowerInvariant()] as string;
@@ -632,6 +686,7 @@ namespace YTMusicWP
 
             var msg = new Windows.Foundation.Collections.ValueSet();
             msg.Add("SetPlaybackRate", speed);
+            EnsureBackgroundPlayer();
             try { BackgroundMediaPlayer.SendMessageToBackground(msg); } catch { }
         }
 
@@ -845,6 +900,71 @@ namespace YTMusicWP
             LiveDebugDialog.Open();
         }
 
+        private void MenuCommentsNowPlaying_Click(object sender, RoutedEventArgs e)
+        {
+            NowPlayingMenuDialog.Hide();
+            OpenCommentsForCurrentTrack();
+        }
+
+        private void DockComments_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            OpenCommentsForCurrentTrack();
+        }
+
+        private void OpenCommentsForCurrentTrack()
+        {
+            var track = currentTrack;
+            if (track == null) return;
+            CommentsSheetDialog.OpenForTrack(track);
+        }
+
+        private void CommentsSheet_SeekRequested(object sender, double targetSeconds)
+        {
+            try
+            {
+                if (_appMediaPlayer == null || _appMediaPlayer.CurrentState == MediaPlayerState.Closed) return;
+
+                var mgr = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance;
+                if (mgr.InRoom && !mgr.IsHost)
+                {
+                    ShowToast(Services.Loc.T("Toast_OnlyHostSeek", "Only host can seek"));
+                    return;
+                }
+
+                double totalSec = 0;
+                try { totalSec = _appMediaPlayer.NaturalDuration.TotalSeconds; } catch { }
+                if (totalSec <= 0 || targetSeconds < 0 || targetSeconds >= totalSec) return;
+
+                _lastSeekTarget = TimeSpan.FromSeconds(targetSeconds);
+                _lastSeekTimestamp = DateTime.UtcNow;
+                _appMediaPlayer.Position = TimeSpan.FromSeconds(targetSeconds);
+                OnSeekOccurredAsHost((long)_appMediaPlayer.Position.TotalMilliseconds);
+
+                if (currentLyrics != null && currentLyrics.Count > 0)
+                {
+                    var seekTime = ApplyLyricsOffset(TimeSpan.FromSeconds(targetSeconds));
+                    int newIdx = FindLyricIndexAt(seekTime);
+                    if (newIdx >= 0 && newIdx < currentLyrics.Count)
+                    {
+                        int oldIdx = currentLyricIndex;
+                        currentLyricIndex = newIdx;
+                        ForceUpdateLyricUI(oldIdx);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void CommentsSheet_SignInRequested(object sender, EventArgs e)
+        {
+            LoginCookie_Click(null, null);
+        }
+
+        private void CommentsSheet_ToastRequested(object sender, string message)
+        {
+            ShowToast(message);
+        }
+
         private void LiveDebugDialog_ToastRequested(object sender, string message)
         {
             ShowToast(message);
@@ -869,6 +989,7 @@ namespace YTMusicWP
             if (DefaultNowPlayingBackground != null) DefaultNowPlayingBackground.Visibility = spVis;
             if (AppleMusicBackdrop != null) AppleMusicBackdrop.Visibility = amVis;
             if (AppleMusicWash != null) AppleMusicWash.Visibility = amVis;
+            if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Visibility = amVis;
 
             // Header vs Grabber
             if (AppleMusicGrabber != null) AppleMusicGrabber.Visibility = amVis;
@@ -896,10 +1017,13 @@ namespace YTMusicWP
             if (BigCoverShadow != null) BigCoverShadow.Visibility = spVis;
 
             // Controls
+            bool isMainPage = NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0;
             if (AppleMusicBottomCluster != null) AppleMusicBottomCluster.Visibility = amVis;
             if (DefaultNowPlayingControls != null) DefaultNowPlayingControls.Visibility = spVis;
             if (AppleMusicMainTitleRow != null)
-                AppleMusicMainTitleRow.Visibility = (NowPlayingPivot != null && NowPlayingPivot.SelectedIndex == 0) ? amVis : Visibility.Collapsed;
+                AppleMusicMainTitleRow.Visibility = isMainPage ? amVis : Visibility.Collapsed;
+            if (AppleMusicLyricStripBorder != null)
+                AppleMusicLyricStripBorder.Visibility = isMainPage ? amVis : Visibility.Collapsed;
 
             // Compact headers & lyrics bottom fade
             if (AppleMusicLyricsHeader != null) AppleMusicLyricsHeader.Visibility = amVis;
@@ -982,20 +1106,31 @@ namespace YTMusicWP
                 var settings = Windows.Storage.ApplicationData.Current.LocalSettings;
                 bool isShuffle = settings.Values.ContainsKey("ShuffleMode") ? (bool)settings.Values["ShuffleMode"] : false;
                 int repeatMode = settings.Values.ContainsKey("RepeatMode") ? (int)settings.Values["RepeatMode"] : 0;
-                if (AppleMusicShuffleIcon != null)
-                    AppleMusicShuffleIcon.Foreground = isShuffle ? _greenBrush : _whiteBrush;
-                if (AppleMusicRepeatIcon != null)
-                {
-                    if (repeatMode == 0) { AppleMusicRepeatIcon.Glyph = "\uE1CD"; AppleMusicRepeatIcon.Foreground = _whiteBrush; }
-                    else if (repeatMode == 1) { AppleMusicRepeatIcon.Glyph = "\uE1CD"; AppleMusicRepeatIcon.Foreground = _greenBrush; }
-                    else if (repeatMode == 2) { AppleMusicRepeatIcon.Glyph = "\uE1CC"; AppleMusicRepeatIcon.Foreground = _greenBrush; }
-                }
+                UpdateAppleMusicQueuePillsUI(isShuffle, repeatMode);
             }
 
             UpdateDockActiveState(NowPlayingPivot != null ? (NowPlayingPivot.SelectedIndex == 0 ? -1 : NowPlayingPivot.SelectedIndex) : -1);
+            UpdateAppleMusicQualityUI();
+            UpdateAppleMusicBackdropLayers();
+            UpdateLyricsOffsetUI();
+            if (!_isAppleMusicStyle)
+            {
+                StopLyricsStagger();
+                StopAppleMusicLyricStripMarquee();
+            }
+            else if (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0)
+            {
+                TimeSpan stripPos = TimeSpan.Zero;
+                try { if (_appMediaPlayer != null) stripPos = _appMediaPlayer.Position; } catch { }
+                UpdateAppleMusicLyricStrip(ApplyLyricsOffset(stripPos), force: true);
+            }
             UpdateLyricsFadeColors(_currentGradientColor);
             UpdateLyricsVisualState();
             RefreshRegularLyricsContainers();
+            UpdateWordTimerState();
+            UpdateAppleMusicLyricsPadding();
+            UpdateLyricsAutoHideForCurrentTab();
+            UpdateCanvasControlsAutoHideState();
 
             if (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
             {
@@ -1050,8 +1185,46 @@ namespace YTMusicWP
             }
         }
 
+        private void DockListenTogether_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            OpenListenTogetherView();
+        }
+
         private static readonly SolidColorBrush _dockInactiveBg = new SolidColorBrush(Windows.UI.Colors.Transparent);
         private static readonly SolidColorBrush _dockInactiveIcon = new SolidColorBrush(Windows.UI.Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF));
+        private static readonly SolidColorBrush _capsuleHighlightBg = new SolidColorBrush(Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+        private static readonly SolidColorBrush _pillInactiveBg = new SolidColorBrush(Windows.UI.Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+
+        private void UpdateAppleMusicQueuePillsUI()
+        {
+            try
+            {
+                var settings = Windows.Storage.ApplicationData.Current.LocalSettings;
+                bool isShuffle = settings.Values.ContainsKey("ShuffleMode") ? (bool)settings.Values["ShuffleMode"] : false;
+                int repeatMode = settings.Values.ContainsKey("RepeatMode") ? (int)settings.Values["RepeatMode"] : 0;
+                UpdateAppleMusicQueuePillsUI(isShuffle, repeatMode);
+            }
+            catch { }
+        }
+
+        private void UpdateAppleMusicQueuePillsUI(bool isShuffle, int repeatMode)
+        {
+            var white = Windows.UI.Colors.White;
+            var black = Windows.UI.Colors.Black;
+            var activeBg = new SolidColorBrush(LerpColor(_currentGradientColor, white, 0.75));
+            var activeFg = new SolidColorBrush(LerpColor(_currentGradientColor, black, 0.6));
+
+            if (AppleMusicShufflePill != null) AppleMusicShufflePill.Background = isShuffle ? activeBg : _pillInactiveBg;
+            if (AppleMusicShuffleIcon != null) AppleMusicShuffleIcon.Foreground = isShuffle ? activeFg : _whiteBrush;
+
+            bool repActive = repeatMode != 0;
+            if (AppleMusicRepeatPill != null) AppleMusicRepeatPill.Background = repActive ? activeBg : _pillInactiveBg;
+            if (AppleMusicRepeatIcon != null)
+            {
+                AppleMusicRepeatIcon.Glyph = repeatMode == 2 ? "\uE1CC" : "\uE1CD";
+                AppleMusicRepeatIcon.Foreground = repActive ? activeFg : _whiteBrush;
+            }
+        }
 
         private void UpdateDockActiveState(int viewIndex)
         {
@@ -1071,6 +1244,18 @@ namespace YTMusicWP
             {
                 DockCastBtn.Background = _dockInactiveBg;
                 if (DockCastPath != null) DockCastPath.Fill = _dockInactiveIcon;
+            }
+            if (DockListenTogetherBtn != null)
+            {
+                bool inRoom = false;
+                try { inRoom = YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance.InRoom; } catch { }
+                DockListenTogetherBtn.Background = inRoom ? _capsuleHighlightBg : _dockInactiveBg;
+                if (DockListenTogetherPath != null) DockListenTogetherPath.Fill = inRoom ? _whiteBrush : _dockInactiveIcon;
+            }
+            if (DockCommentsBtn != null)
+            {
+                DockCommentsBtn.Background = _dockInactiveBg;
+                if (DockCommentsPath != null) DockCommentsPath.Fill = _dockInactiveIcon;
             }
             if (DockQueueBtn != null)
             {
@@ -1178,8 +1363,8 @@ namespace YTMusicWP
                 }
                 if (trackRect == null || decreaseRect == null) return;
 
-                double targetH = inflate ? 14 : 7;
-                double targetR = inflate ? 7 : 4;
+                double targetH = inflate ? 16.8 : 8.4;
+                double targetR = inflate ? 8.4 : 4.2;
                 var duration = new Duration(TimeSpan.FromMilliseconds(inflate ? 200 : 300));
                 var easing = new CubicEase { EasingMode = inflate ? EasingMode.EaseOut : EasingMode.EaseInOut };
 
@@ -1262,9 +1447,10 @@ namespace YTMusicWP
                             OnSeekOccurredAsHost((long)_appMediaPlayer.Position.TotalMilliseconds);
 
                             // Immediate lyrics sync on seek
+                            StopLyricsStagger();
                             if (currentLyrics != null && currentLyrics.Count > 0)
                             {
-                                var seekTime = TimeSpan.FromSeconds(seekVal);
+                                var seekTime = ApplyLyricsOffset(TimeSpan.FromSeconds(seekVal));
                                 int newIdx = FindLyricIndexAt(seekTime);
                                 if (newIdx >= 0 && newIdx < currentLyrics.Count)
                                 {

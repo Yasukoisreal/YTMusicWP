@@ -68,6 +68,13 @@
                                 <TextBlock x:Uid="Credits_Title" Grid.Column="1" Text="Song credits" FontSize="16" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                             </Grid>
                         </Button>
+                        <Button Click="Comments_Click" Style="{StaticResource IconButtonStyle}" Height="50" HorizontalContentAlignment="Stretch">
+                            <Grid Margin="20,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Viewbox Grid.Column="0" Width="20" Height="20" HorizontalAlignment="Left"><Path Data="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M20,16H5.17L4,17.17V4H20V16Z" Fill="White"/></Viewbox>
+                                <TextBlock x:Uid="Comments_Title" Grid.Column="1" Text="Comments" FontSize="16" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            </Grid>
+                        </Button>
                         <Button Click="PlaybackSpeed_Click" Style="{StaticResource IconButtonStyle}" Height="50" HorizontalContentAlignment="Stretch">
                             <Grid Margin="20,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
