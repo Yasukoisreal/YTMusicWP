@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace YTMusicWP.Services
 {
@@ -84,11 +85,17 @@ namespace YTMusicWP.Services
                 if (box.Type == "mvhd")
                 {
                     int p = box.Body;
-                    int version = moov[p];
-                    long timescale, duration;
-                    if (version == 1) { timescale = ReadUInt32(moov, p + 20); duration = (long)ReadUInt64(moov, p + 24); }
-                    else { timescale = ReadUInt32(moov, p + 12); duration = ReadUInt32(moov, p + 16); }
-                    if (timescale > 0) info.DurationSeconds = (double)duration / timescale;
+                    if (p < box.End)
+                    {
+                        int version = moov[p];
+                        int needed = version == 1 ? 32 : 20;
+                        if (p + needed <= box.End)
+                        {
+                            long timescale = version == 1 ? ReadUInt32(moov, p + 20) : ReadUInt32(moov, p + 12);
+                            long duration = version == 1 ? (long)ReadUInt64(moov, p + 24) : ReadUInt32(moov, p + 16);
+                            if (timescale > 0) info.DurationSeconds = (double)duration / timescale;
+                        }
+                    }
                 }
                 else if (box.Type == "trak" && info.KeyframeSeconds.Count == 0)
                 {
@@ -97,6 +104,117 @@ namespace YTMusicWP.Services
                 }
             }
             return info.KeyframeSeconds.Count > 0 ? info : null;
+        }
+
+        /// <summary>
+        /// Rewrites any 'soun' (audio) track box inside 'moov' as a 'free' box in-place so Media Foundation sees
+        /// only video tracks while keeping file length and video chunk offsets intact. Returns true if modified.
+        /// </summary>
+        public static bool StripAudioTracksInPlace(byte[] mp4)
+        {
+            if (mp4 == null || mp4.Length < 16) return false;
+            bool modified = false;
+            foreach (var top in Children(mp4, 0, mp4.Length))
+            {
+                if (top.Type != "moov") continue;
+                foreach (var box in Children(mp4, top.Body, top.End))
+                {
+                    if (box.Type != "trak") continue;
+                    Box mdia = Find(mp4, box, "mdia");
+                    Box hdlr = mdia != null ? Find(mp4, mdia, "hdlr") : null;
+                    if (hdlr != null && hdlr.Body + 12 <= hdlr.End && ReadType(mp4, hdlr.Body + 8) == "soun")
+                    {
+                        mp4[box.Start + 4] = (byte)'f';
+                        mp4[box.Start + 5] = (byte)'r';
+                        mp4[box.Start + 6] = (byte)'e';
+                        mp4[box.Start + 7] = (byte)'e';
+                        modified = true;
+                    }
+                }
+            }
+            return modified;
+        }
+
+        /// <summary>
+        /// Rewrites any 'soun' (audio) track box inside 'moov' as a 'free' box directly on a seekable/readable/writable
+        /// stream without loading 'mdat' into memory. Returns true if modified.
+        /// </summary>
+        public static bool StripAudioTracksInStream(Stream stream)
+        {
+            if (stream == null || !stream.CanRead || !stream.CanWrite || !stream.CanSeek) return false;
+            long length = stream.Length;
+            if (length < 16) return false;
+
+            var hdr = new byte[16];
+            byte[] freeTag = new[] { (byte)'f', (byte)'r', (byte)'e', (byte)'e' };
+            long pos = 0;
+            bool modified = false;
+
+            while (pos + 8 <= length)
+            {
+                stream.Position = pos;
+                if (ReadExact(stream, hdr, 0, 8) < 8) break;
+
+                long size32 = ReadUInt32(hdr, 0);
+                string type = ReadType(hdr, 4);
+                long headerLen = 8;
+                long boxSize = size32;
+
+                if (size32 == 1)
+                {
+                    if (pos + 16 > length) break;
+                    if (ReadExact(stream, hdr, 8, 8) < 8) break;
+                    ulong s64 = ReadUInt64(hdr, 8);
+                    if (s64 > (ulong)(length - pos)) break;
+                    boxSize = (long)s64;
+                    headerLen = 16;
+                }
+                else if (size32 == 0)
+                {
+                    boxSize = length - pos;
+                }
+
+                if (boxSize < headerLen || pos + boxSize > length) break;
+
+                if (type == "moov" && boxSize - headerLen <= 2 * 1024 * 1024)
+                {
+                    int moovBodyLen = (int)(boxSize - headerLen);
+                    long moovBodyPos = pos + headerLen;
+                    var moovBuf = new byte[moovBodyLen];
+                    stream.Position = moovBodyPos;
+                    if (ReadExact(stream, moovBuf, 0, moovBodyLen) == moovBodyLen)
+                    {
+                        foreach (var box in Children(moovBuf, 0, moovBodyLen))
+                        {
+                            if (box.Type != "trak") continue;
+                            Box mdia = Find(moovBuf, box, "mdia");
+                            Box hdlr = mdia != null ? Find(moovBuf, mdia, "hdlr") : null;
+                            if (hdlr != null && hdlr.Body + 12 <= hdlr.End && ReadType(moovBuf, hdlr.Body + 8) == "soun")
+                            {
+                                stream.Position = moovBodyPos + box.Start + 4;
+                                stream.Write(freeTag, 0, 4);
+                                modified = true;
+                            }
+                        }
+                    }
+                    break;
+                }
+
+                pos += boxSize;
+            }
+            return modified;
+        }
+
+        private static int ReadExact(Stream s, byte[] buf, int offset, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int r = s.Read(buf, offset + total, count - total);
+                if (r <= 0) break;
+                total += r;
+            }
+            return total;
         }
 
         /// <summary>
@@ -122,18 +240,20 @@ namespace YTMusicWP.Services
             Box mdia = Find(d, trak, "mdia");
             if (mdia == null) return null;
             Box hdlr = Find(d, mdia, "hdlr");
-            if (hdlr == null || ReadType(d, hdlr.Body + 8) != "vide") return null;
+            if (hdlr == null || hdlr.Body + 12 > hdlr.End || ReadType(d, hdlr.Body + 8) != "vide") return null;
 
             Box mdhd = Find(d, mdia, "mdhd");
-            if (mdhd == null) return null;
+            if (mdhd == null || mdhd.Body >= mdhd.End) return null;
             int mv = d[mdhd.Body];
+            int neededMdhd = mv == 1 ? 24 : 16;
+            if (mdhd.Body + neededMdhd > mdhd.End) return null;
             long timescale = mv == 1 ? ReadUInt32(d, mdhd.Body + 20) : ReadUInt32(d, mdhd.Body + 12);
             if (timescale <= 0) return null;
 
             Box stbl = Find(d, Find(d, mdia, "minf"), "stbl");
             if (stbl == null) return null;
             Box stts = Find(d, stbl, "stts");
-            if (stts == null) return null;
+            if (stts == null || stts.Body + 8 > stts.End) return null;
             Box stss = Find(d, stbl, "stss");
             Box ctts = Find(d, stbl, "ctts");
 
@@ -141,34 +261,41 @@ namespace YTMusicWP.Services
             long mediaTime = 0;
             Box edts = Find(d, trak, "edts");
             Box elst = edts != null ? Find(d, edts, "elst") : null;
-            if (elst != null)
+            if (elst != null && elst.Body + 8 <= elst.End)
             {
                 int ev = d[elst.Body];
                 long count = ReadUInt32(d, elst.Body + 4);
+                int entryBytes = ev == 1 ? 20 : 12;
+                long availEntries = (elst.End - (elst.Body + 8)) / entryBytes;
+                if (count > availEntries) count = availEntries;
                 int p = elst.Body + 8;
                 for (long i = 0; i < count; i++)
                 {
                     long mt = ev == 1 ? (long)ReadUInt64(d, p + 8) : (int)ReadUInt32(d, p + 4);
-                    p += ev == 1 ? 20 : 12;
+                    p += entryBytes;
                     if (mt >= 0) { mediaTime = mt; break; }
                 }
             }
 
             // Sync sample numbers (1-based). No stss box = every sample is a keyframe.
             HashSet<long> sync = null;
-            if (stss != null)
+            if (stss != null && stss.Body + 8 <= stss.End)
             {
                 long count = ReadUInt32(d, stss.Body + 4);
+                long avail = (stss.End - (stss.Body + 8)) / 4;
+                if (count > avail) count = avail;
                 sync = new HashSet<long>();
                 for (long i = 0; i < count; i++) sync.Add(ReadUInt32(d, stss.Body + 8 + (int)(i * 4)));
             }
 
             // Composition offsets per sample (run-length encoded)
             var cttsRuns = new List<KeyValuePair<long, long>>();
-            if (ctts != null)
+            if (ctts != null && ctts.Body + 8 <= ctts.End)
             {
                 int cv = d[ctts.Body];
                 long count = ReadUInt32(d, ctts.Body + 4);
+                long avail = (ctts.End - (ctts.Body + 8)) / 8;
+                if (count > avail) count = avail;
                 for (long i = 0; i < count; i++)
                 {
                     int p = ctts.Body + 8 + (int)(i * 8);
@@ -180,13 +307,17 @@ namespace YTMusicWP.Services
 
             var result = new List<double>();
             long sttsCount = ReadUInt32(d, stts.Body + 4);
+            long sttsAvail = (stts.End - (stts.Body + 8)) / 8;
+            if (sttsCount > sttsAvail) sttsCount = sttsAvail;
+            const long MaxSamples = 2000000;
             long sample = 1, dts = 0;
             int cttsRun = 0; long cttsLeft = cttsRuns.Count > 0 ? cttsRuns[0].Key : 0;
-            for (long i = 0; i < sttsCount; i++)
+            for (long i = 0; i < sttsCount && sample <= MaxSamples; i++)
             {
                 int p = stts.Body + 8 + (int)(i * 8);
                 long n = ReadUInt32(d, p);
                 long delta = ReadUInt32(d, p + 4);
+                if (n > MaxSamples - sample + 1) n = MaxSamples - sample + 1;
                 for (long j = 0; j < n; j++, sample++)
                 {
                     long offset = 0;
@@ -219,8 +350,18 @@ namespace YTMusicWP.Services
             {
                 long size = ReadUInt32(d, pos);
                 int header = 8;
-                if (size == 1) { size = (long)ReadUInt64(d, pos + 8); header = 16; }
-                else if (size == 0) size = end - pos;
+                if (size == 1)
+                {
+                    if (pos + 16 > end) yield break;
+                    ulong ext = ReadUInt64(d, pos + 8);
+                    if (ext < 16 || ext > (ulong)(end - pos)) yield break;
+                    size = (long)ext;
+                    header = 16;
+                }
+                else if (size == 0)
+                {
+                    size = end - pos;
+                }
                 if (size < header || pos + size > end) yield break;
                 yield return new Box { Type = ReadType(d, pos + 4), Start = pos, Body = pos + header, End = (int)(pos + size) };
                 pos += (int)size;

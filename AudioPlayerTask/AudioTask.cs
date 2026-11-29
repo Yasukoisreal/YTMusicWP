@@ -47,6 +47,9 @@ namespace AudioPlayerTask
         private int _retryCount = 0;
         private bool _isRetrying = false;
         private string _currentLoadedVidId = "";
+        private readonly Dictionary<string, string> _resolvedQualityByVid = new Dictionary<string, string>(StringComparer.Ordinal);
+        private string _currentTrackQualityLabel = "";
+        private string _currentTrackQualityVid = "";
 
         // Server stream state
         private string _resolvedUrl = null;
@@ -158,7 +161,6 @@ namespace AudioPlayerTask
                 _mediaPlayer.MediaOpened -= MediaPlayer_MediaOpened;
                 _mediaPlayer.CurrentStateChanged -= MediaPlayer_CurrentStateChanged;
                 BackgroundMediaPlayer.MessageReceivedFromForeground -= BackgroundMediaPlayer_MessageReceivedFromForeground;
-                BackgroundMediaPlayer.Shutdown();
                 StopPlaybackMonitor();
                 if (_liveCts != null)
                 {
@@ -182,6 +184,7 @@ namespace AudioPlayerTask
                 }
                 await CleanupLiveTempFilesAsync();
                 StopLocalServer();
+                BackgroundMediaPlayer.Shutdown();
                 _httpClient?.Dispose();
             }
             catch { }
@@ -478,7 +481,18 @@ namespace AudioPlayerTask
                 if (_titleList != null && _titleList.Count > 0)
                 {
                     int totalTracks = _titleList.Count;
-                    for (int i = 0; i < totalTracks; i++)
+                    int maxWindow = 25;
+                    int startIdx = 0;
+                    int endIdx = totalTracks;
+                    if (totalTracks > maxWindow)
+                    {
+                        int center = (_currentTrackIndex >= 0 && _currentTrackIndex < totalTracks) ? _currentTrackIndex : 0;
+                        startIdx = Math.Max(0, center - 5);
+                        endIdx = Math.Min(totalTracks, startIdx + maxWindow);
+                        if (endIdx - startIdx < maxWindow)
+                            startIdx = Math.Max(0, endIdx - maxWindow);
+                    }
+                    for (int i = startIdx; i < endIdx; i++)
                     {
                         var qItem = new QueueItemDto();
                         qItem.Id = i;
@@ -486,7 +500,7 @@ namespace AudioPlayerTask
                         qItem.Subtitle = (i < _artistList.Count) ? (_artistList[i] ?? "") : "";
                         qItem.MediaId = (i < _videoIdList.Count) ? (_videoIdList[i] ?? "") : "";
                         qItem.IconUri = (i < _thumbnailList.Count) ? (_thumbnailList[i] ?? "") : "";
-                        qItem.MediaUri = (i < _trackList.Count) ? (_trackList[i] ?? "") : "";
+                        qItem.MediaUri = string.IsNullOrEmpty(qItem.MediaId) ? "" : ("ytmusicwp://track/" + qItem.MediaId);
                         qItem.BtFolderType = 0;
                         dto.Queue.Add(qItem);
                     }
@@ -652,6 +666,16 @@ namespace AudioPlayerTask
                                 hasFastUrl = true;
                             }
                         }
+
+                        if (e.Data.ContainsKey("Quality") && _currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count)
+                        {
+                            string fgVid = _videoIdList[_currentTrackIndex];
+                            string fgQual = e.Data["Quality"]?.ToString();
+                            if (!string.IsNullOrEmpty(fgVid) && !string.IsNullOrEmpty(fgQual))
+                            {
+                                RecordResolvedQuality(fgVid, fgQual);
+                            }
+                        }
                     }
 
                     bool isLiveMsg = e.Data.ContainsKey("IsLive") && Convert.ToBoolean(e.Data["IsLive"]);
@@ -716,7 +740,16 @@ namespace AudioPlayerTask
                             : (_videoIdList != null && _currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count ? _videoIdList[_currentTrackIndex] : null);
 
                         int foundIndex = -1;
-                        if (!string.IsNullOrEmpty(activeVid) && _videoIdList != null)
+                        if (e.Data.ContainsKey("CurrentIndex"))
+                        {
+                            int curIdx = SafeGetInt(e.Data, "CurrentIndex", -1);
+                            if (curIdx >= 0 && _videoIdList != null && curIdx < _videoIdList.Count &&
+                                (string.IsNullOrEmpty(activeVid) || _videoIdList[curIdx] == activeVid))
+                            {
+                                foundIndex = curIdx;
+                            }
+                        }
+                        if (foundIndex < 0 && !string.IsNullOrEmpty(activeVid) && _videoIdList != null)
                         {
                             foundIndex = _videoIdList.IndexOf(activeVid);
                         }
@@ -724,14 +757,6 @@ namespace AudioPlayerTask
                         if (foundIndex >= 0)
                         {
                             _currentTrackIndex = foundIndex;
-                        }
-                        else if (e.Data.ContainsKey("CurrentIndex"))
-                        {
-                            int idx = (int)e.Data["CurrentIndex"];
-                            if (idx >= 0 && idx < _trackList.Count)
-                            {
-                                _currentTrackIndex = idx;
-                            }
                         }
                     }
                     ClearPreResolvedState();
@@ -795,6 +820,34 @@ namespace AudioPlayerTask
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("[AudioTask] MessageReceived error: " + ex.Message);
+            }
+        }
+
+        private static bool SafeGetBool(Windows.Foundation.Collections.IPropertySet ls, string key, bool defaultValue)
+        {
+            if (ls == null || string.IsNullOrEmpty(key) || !ls.ContainsKey(key)) return defaultValue;
+            try
+            {
+                object raw = ls[key];
+                return raw != null ? Convert.ToBoolean(raw) : defaultValue;
+            }
+            catch
+            {
+                return defaultValue;
+            }
+        }
+
+        private static int SafeGetInt(Windows.Foundation.Collections.IPropertySet ls, string key, int defaultValue)
+        {
+            if (ls == null || string.IsNullOrEmpty(key) || !ls.ContainsKey(key)) return defaultValue;
+            try
+            {
+                object raw = ls[key];
+                return raw != null ? Convert.ToInt32(raw) : defaultValue;
+            }
+            catch
+            {
+                return defaultValue;
             }
         }
 
@@ -925,10 +978,11 @@ namespace AudioPlayerTask
                         "Mozilla/5.0 (Linux; Andr0id 9; BRAVIA 8K UR2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Safari/537.36 OPR/46.0.2207.0 OMI/4.21.0.273.DIA6.149 Model/Sony-BRAVIA-8K-UR2,gzip(gfe)");
                     request.Headers.Add("Accept", "application/json");
 
-                    using (var response = await _httpClient.SendRequestAsync(request))
+                    using (var timeoutCts = new CancellationTokenSource(5000))
+                    using (var response = await _httpClient.SendRequestAsync(request).AsTask(timeoutCts.Token))
                     {
                         if (!response.IsSuccessStatusCode) return null;
-                        result = await response.Content.ReadAsStringAsync();
+                        result = await response.Content.ReadAsStringAsync().AsTask(timeoutCts.Token);
                     }
                 }
 
@@ -1061,15 +1115,15 @@ namespace AudioPlayerTask
                 string serverUrl = "https://potoken-api.nguyentruongan06052007.workers.dev/";
                 string body = "{}";
                 
-                var filter = CreateHttpFilter();
-                
+                using (var filter = CreateHttpFilter())
                 using (var httpClient = new Windows.Web.Http.HttpClient(filter))
+                using (var timeoutCts = new CancellationTokenSource(5000))
                 {
                     using (var content = new Windows.Web.Http.HttpStringContent(body, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json"))
-                    using (var resp = await httpClient.PostAsync(new Uri(serverUrl), content))
+                    using (var resp = await httpClient.PostAsync(new Uri(serverUrl), content).AsTask(timeoutCts.Token))
                     {
                         if (!resp.IsSuccessStatusCode) return null;
-                        string json = await resp.Content.ReadAsStringAsync();
+                        string json = await resp.Content.ReadAsStringAsync().AsTask(timeoutCts.Token);
 
                         var result = new RemotePoTokenResult();
                         Windows.Data.Json.JsonObject obj;
@@ -1333,6 +1387,9 @@ namespace AudioPlayerTask
                                         {
                                             string u = fmt.GetNamedString("url");
                                             if (IsLiveStreamUrl(u)) continue;
+                                            int br = ReadJsonInt(fmt, "bitrate");
+                                            int sr = ReadJsonInt(fmt, "audioSampleRate");
+                                            RecordResolvedQuality(videoId, AudioQualityFormatter.Format(itag, "video/mp4", br, sr, false));
                                             _innerTubeDebug += " [" + clientName + ":i18:OK]";
                                             return u;
                                         }
@@ -1359,6 +1416,10 @@ namespace AudioPlayerTask
                                             {
                                                 string u = fmt.GetNamedString("url");
                                                 if (IsLiveStreamUrl(u)) continue;
+                                                int br = ReadJsonInt(fmt, "bitrate");
+                                                int sr = ReadJsonInt(fmt, "audioSampleRate");
+                                                string mime = fmt.ContainsKey("mimeType") ? fmt.GetNamedString("mimeType") : "audio/mp4";
+                                                RecordResolvedQuality(videoId, AudioQualityFormatter.Format(itag, mime, br, sr, false));
                                                 _innerTubeDebug += " [" + clientName + (usePoToken ? "+po" : "") + ":i" + targetItag + ":OK]";
                                                 return u;
                                             }
@@ -1375,6 +1436,8 @@ namespace AudioPlayerTask
                             string sabrUrl = streamingData.GetNamedString("serverAbrStreamingUrl");
                             if (!string.IsNullOrEmpty(sabrUrl))
                             {
+                                string sabrQual = ExtractSabrQualityFromStreamingData(streamingData, _isCurrentTrackLive);
+                                RecordResolvedQuality(videoId, sabrQual);
                                 string ustreamerConfig = "";
                                 if (streamingData.ContainsKey("ustreamerConfig"))
                                 {
@@ -1504,17 +1567,21 @@ namespace AudioPlayerTask
                 if (!vidId.StartsWith("LOCAL:"))
                 {
                     var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                    bool sponsorBlock = ls.ContainsKey("SponsorBlock") ? (bool)ls["SponsorBlock"] : true;
+                    bool sponsorBlock = SafeGetBool(ls, "SponsorBlock", true);
                     if (sponsorBlock)
                     {
                         var ignoreTask = System.Threading.Tasks.Task.Run(async () => {
                             try
                             {
                                 var segs = await YTMusicWP.Services.SponsorBlockApi.GetSkipSegmentsAsync(vidId);
-                                if (_currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count && _videoIdList[_currentTrackIndex] == vidId) {
-                                    // Overlapping or touching segments become one, so a skip cannot land in the middle of
-                                    // a neighbouring segment and seek twice.
-                                    _skipSegments = YTMusicWP.Services.SponsorBlockFilter.MergeSegments(segs);
+                                lock (_playlistLock)
+                                {
+                                    if (_currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count && _videoIdList[_currentTrackIndex] == vidId)
+                                    {
+                                        // Overlapping or touching segments become one, so a skip cannot land in the middle of
+                                        // a neighbouring segment and seek twice.
+                                        _skipSegments = YTMusicWP.Services.SponsorBlockFilter.MergeSegments(segs);
+                                    }
                                 }
                             }
                             catch { }
@@ -1545,7 +1612,12 @@ namespace AudioPlayerTask
 
                     string directUrl = await ResolveViaInnerTubeDirectAsync(vidId);
                     if (currentSeq != _playbackSequence) return;
-                    if (_currentTrackIndex < 0 || _currentTrackIndex >= _videoIdList.Count || _videoIdList[_currentTrackIndex] != vidId) return;
+                    bool stillCurrent;
+                    lock (_playlistLock)
+                    {
+                        stillCurrent = _currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count && _videoIdList[_currentTrackIndex] == vidId;
+                    }
+                    if (!stillCurrent) return;
 
                     if (!string.IsNullOrEmpty(directUrl))
                     {
@@ -1572,7 +1644,12 @@ namespace AudioPlayerTask
                 {
                     fallbackUrl = await ResolveViaInnerTubeDirectAsync(vidId);
                     if (currentSeq != _playbackSequence) return;
-                    if (_currentTrackIndex < 0 || _currentTrackIndex >= _videoIdList.Count || _videoIdList[_currentTrackIndex] != vidId) return;
+                    bool stillCurrent2;
+                    lock (_playlistLock)
+                    {
+                        stillCurrent2 = _currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count && _videoIdList[_currentTrackIndex] == vidId;
+                    }
+                    if (!stillCurrent2) return;
                 }
                 if (!string.IsNullOrEmpty(fallbackUrl))
                 {
@@ -2173,7 +2250,7 @@ namespace AudioPlayerTask
                 }
                 else
                 {
-                    bool normalize = ls.ContainsKey("NormalizeVolume") ? (bool)ls["NormalizeVolume"] : false;
+                    bool normalize = SafeGetBool(ls, "NormalizeVolume", false);
                     _mediaPlayer.Volume = normalize ? 0.75 : 1.0;
                 }
 
@@ -2212,6 +2289,7 @@ namespace AudioPlayerTask
 
                 try { _mediaPlayer.PlaybackRate = _playbackRate; } catch { }
                 _currentLoadedVidId = vidId;
+                PersistAndNotifyTrackQuality(vidId);
 
                 if (_startPaused)
                 {
@@ -2281,7 +2359,7 @@ namespace AudioPlayerTask
                     LogLive("[SABR] Attestation required at start, retrying with a fresh poToken");
                     try { localSabrMss.Dispose(); } catch { }
                     string freshDescriptor = await ResolveWithFreshPoTokenAsync(vidId);
-                    if (seq != _playbackSequence) return;
+                    if (ct.IsCancellationRequested || seq != _playbackSequence) return;
                     if (freshDescriptor != null)
                     {
                         PlaySabrTrack(freshDescriptor, vidId, true);
@@ -2317,7 +2395,7 @@ namespace AudioPlayerTask
                 }
                 else
                 {
-                    bool normalize = ls.ContainsKey("NormalizeVolume") ? (bool)ls["NormalizeVolume"] : false;
+                    bool normalize = SafeGetBool(ls, "NormalizeVolume", false);
                     _mediaPlayer.Volume = normalize ? 0.75 : 1.0;
                 }
 
@@ -2327,6 +2405,7 @@ namespace AudioPlayerTask
                 try { _mediaPlayer.PlaybackRate = _playbackRate; } catch { }
                 _sabrMss.StartStreaming((float)_playbackRate);
                 _currentLoadedVidId = vidId;
+                PersistAndNotifyTrackQuality(vidId);
 
                 if (_startPaused)
                 {
@@ -2657,7 +2736,7 @@ namespace AudioPlayerTask
             {
                 var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
                 ls["CurrentTitle"] = title; ls["CurrentArtist"] = errorDetail;
-                var msg = new ValueSet { { "TrackChanged", "" }, { "NewTitle", title }, { "NewArtist", errorDetail } };
+                var msg = new ValueSet { { "TrackChanged", "" }, { "NewTitle", title }, { "NewArtist", errorDetail }, { "IsError", true } };
                 if (!string.IsNullOrEmpty(thumb)) msg.Add("NewThumbnail", thumb);
                 BackgroundMediaPlayer.SendMessageToForeground(msg);
             }
@@ -2686,8 +2765,11 @@ namespace AudioPlayerTask
             double durationNow = 0;
             try
             {
-                playingNow = _mediaPlayer != null && _mediaPlayer.CurrentState == MediaPlayerState.Playing;
-                if (playingNow && !_isCurrentTrackLive) durationNow = _mediaPlayer.NaturalDuration.TotalSeconds;
+                if (vidId == _currentLoadedVidId && _mediaPlayer != null && _mediaPlayer.CurrentState == MediaPlayerState.Playing)
+                {
+                    playingNow = true;
+                    if (!_isCurrentTrackLive) durationNow = _mediaPlayer.NaturalDuration.TotalSeconds;
+                }
             }
             catch { }
             _listeningLog.TrackStarted(vidId, title, artist, playingNow, durationNow);
@@ -2731,8 +2813,8 @@ namespace AudioPlayerTask
                 // Update Live Tile directly from background
                 try
                 {
-                    bool enableLiveTile = !ls.ContainsKey("EnableLiveTile") || (bool)ls["EnableLiveTile"];
-                    int liveTileMode = ls.ContainsKey("LiveTileMode") ? Convert.ToInt32(ls["LiveTileMode"]) : 0;
+                    bool enableLiveTile = SafeGetBool(ls, "EnableLiveTile", true);
+                    int liveTileMode = SafeGetInt(ls, "LiveTileMode", 0);
                     if (enableLiveTile && liveTileMode != 2 && !string.IsNullOrEmpty(thumb))
                     {
                         string squareThumb = FormatSquareThumbnail(thumb);
@@ -2760,7 +2842,114 @@ namespace AudioPlayerTask
                 catch { }
             }
             catch { }
-            try { BackgroundMediaPlayer.SendMessageToForeground(new ValueSet { { "TrackChanged", "" }, { "NewTitle", title }, { "NewArtist", artist }, { "NewVideoId", vidId }, { "NewThumbnail", thumb } }); } catch { }
+            try
+            {
+                var msg = new ValueSet { { "TrackChanged", "" }, { "NewTitle", title }, { "NewArtist", artist }, { "NewVideoId", vidId }, { "NewThumbnail", thumb } };
+                if (!string.IsNullOrEmpty(_currentTrackQualityVid) && _currentTrackQualityVid == vidId && !string.IsNullOrEmpty(_currentTrackQualityLabel))
+                {
+                    msg["QualityVid"] = _currentTrackQualityVid;
+                    msg["Quality"] = _currentTrackQualityLabel;
+                }
+                BackgroundMediaPlayer.SendMessageToForeground(msg);
+            }
+            catch { }
+        }
+
+        private static int ReadJsonInt(Windows.Data.Json.JsonObject obj, string key)
+        {
+            if (obj == null || !obj.ContainsKey(key)) return 0;
+            try
+            {
+                var val = obj[key];
+                if (val.ValueType == Windows.Data.Json.JsonValueType.Number)
+                    return (int)val.GetNumber();
+                if (val.ValueType == Windows.Data.Json.JsonValueType.String)
+                {
+                    int parsed;
+                    if (int.TryParse(val.GetString(), out parsed)) return parsed;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private string ExtractSabrQualityFromStreamingData(Windows.Data.Json.JsonObject streamingData, bool isLive)
+        {
+            try
+            {
+                if (streamingData != null && streamingData.ContainsKey("adaptiveFormats"))
+                {
+                    var formats = streamingData.GetNamedArray("adaptiveFormats");
+                    string fallback = null;
+                    foreach (var fmtVal in formats)
+                    {
+                        if (fmtVal.ValueType != Windows.Data.Json.JsonValueType.Object) continue;
+                        var fmt = fmtVal.GetObject();
+                        int itag = ReadJsonInt(fmt, "itag");
+                        string mime = fmt.ContainsKey("mimeType") && fmt["mimeType"].ValueType == Windows.Data.Json.JsonValueType.String
+                            ? fmt.GetNamedString("mimeType") : "";
+                        if (itag == 140 || itag == 141 || itag == 139 ||
+                            (!string.IsNullOrEmpty(mime) && mime.IndexOf("audio/mp4", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            int br = ReadJsonInt(fmt, "bitrate");
+                            int sr = ReadJsonInt(fmt, "audioSampleRate");
+                            string q = AudioQualityFormatter.Format(itag, mime, br, sr, isLive);
+                            if (itag == 140) return q;
+                            if (fallback == null) fallback = q;
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(fallback)) return fallback;
+                }
+            }
+            catch { }
+            return AudioQualityFormatter.Format(140, "audio/mp4", isLive ? 0 : 128000, 44100, isLive);
+        }
+
+        private void RecordResolvedQuality(string vidId, string quality)
+        {
+            if (string.IsNullOrEmpty(vidId) || string.IsNullOrEmpty(quality)) return;
+            lock (_playlistLock)
+            {
+                if (_resolvedQualityByVid.Count > 24) _resolvedQualityByVid.Clear();
+                _resolvedQualityByVid[vidId] = quality;
+            }
+        }
+
+        private void PersistAndNotifyTrackQuality(string vidId)
+        {
+            if (string.IsNullOrEmpty(vidId)) return;
+            string qual = null;
+            lock (_playlistLock)
+            {
+                _resolvedQualityByVid.TryGetValue(vidId, out qual);
+            }
+            if (string.IsNullOrEmpty(qual) && vidId.StartsWith("LOCAL:", StringComparison.OrdinalIgnoreCase))
+            {
+                string lower = vidId.ToLowerInvariant();
+                if (lower.EndsWith(".m4a") || lower.EndsWith(".aac")) qual = "AAC";
+                else if (lower.EndsWith(".mp3")) qual = "MP3";
+                else if (lower.EndsWith(".flac")) qual = "FLAC";
+                else if (lower.EndsWith(".wav")) qual = "WAV";
+            }
+            if (string.IsNullOrEmpty(qual) && _isCurrentTrackLive)
+            {
+                qual = "LIVE";
+            }
+            _currentTrackQualityVid = vidId;
+            _currentTrackQualityLabel = qual ?? "";
+            try
+            {
+                var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                ls["CurrentTrackQualityVid"] = vidId;
+                ls["CurrentTrackQuality"] = _currentTrackQualityLabel;
+                var msg = new ValueSet
+                {
+                    { "StreamQuality", _currentTrackQualityLabel },
+                    { "QualityVid", vidId }
+                };
+                BackgroundMediaPlayer.SendMessageToForeground(msg);
+            }
+            catch { }
         }
 
         // ─── Playback Monitor (Gapless & SponsorBlock) ───
@@ -2802,7 +2991,9 @@ namespace AudioPlayerTask
         {
             try
             {
-                if (_mediaPlayer == null || _trackList.Count == 0) return;
+                int trackCount;
+                lock (_playlistLock) { trackCount = _trackList.Count; }
+                if (_mediaPlayer == null || trackCount == 0) return;
 
                 // Sleep Timer Check (functions even when phone is locked or screen is off)
                 if (DateTime.UtcNow >= _sleepTimerExpiry)
@@ -2928,7 +3119,7 @@ namespace AudioPlayerTask
             try
             {
                 var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                bool gapless = ls.ContainsKey("GaplessPlayback") ? (bool)ls["GaplessPlayback"] : true;
+                bool gapless = SafeGetBool(ls, "GaplessPlayback", true);
                 if (!gapless) return;
 
                 int nextIdx;
@@ -2937,9 +3128,9 @@ namespace AudioPlayerTask
                 {
                     if (_trackList.Count <= 1) return;
 
-                    bool shuffle = ls.ContainsKey("ShuffleMode") ? (bool)ls["ShuffleMode"] : false;
-                    int repeat = ls.ContainsKey("RepeatMode") ? (int)ls["RepeatMode"] : 0;
-                    bool autoplay = ls.ContainsKey("Autoplay") ? (bool)ls["Autoplay"] : true;
+                    bool shuffle = SafeGetBool(ls, "ShuffleMode", false);
+                    int repeat = SafeGetInt(ls, "RepeatMode", 0);
+                    bool autoplay = SafeGetBool(ls, "Autoplay", true);
 
                     if (repeat == 2) nextIdx = _currentTrackIndex;
                     else if (shuffle) nextIdx = _rand.Next(0, _trackList.Count);
@@ -2994,9 +3185,9 @@ namespace AudioPlayerTask
             {
                 if (_trackList.Count == 0) return;
                 var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                bool shuffle = ls.ContainsKey("ShuffleMode") ? (bool)ls["ShuffleMode"] : false;
-                int repeat = ls.ContainsKey("RepeatMode") ? (int)ls["RepeatMode"] : 0;
-                bool autoplay = ls.ContainsKey("Autoplay") ? (bool)ls["Autoplay"] : true;
+                bool shuffle = SafeGetBool(ls, "ShuffleMode", false);
+                int repeat = SafeGetInt(ls, "RepeatMode", 0);
+                bool autoplay = SafeGetBool(ls, "Autoplay", true);
                 if (repeat == 2 && !isManualUserSkip) { ResetRetryState(); _currentLoadedVidId = ""; StartPlaybackAsync(); return; }
                 ResetRetryState();
 
@@ -3051,7 +3242,7 @@ namespace AudioPlayerTask
                 if (_trackList.Count == 0) return;
                 try
                 {
-                    if (_mediaPlayer != null && _mediaPlayer.CurrentState != MediaPlayerState.Closed && _mediaPlayer.Position.TotalSeconds > 3)
+                    if (!_isCurrentTrackLive && _mediaPlayer != null && _mediaPlayer.CurrentState != MediaPlayerState.Closed && _mediaPlayer.Position.TotalSeconds > 3)
                     {
                         _mediaPlayer.Position = TimeSpan.Zero;
                         _mediaPlayer.Play();
@@ -3060,13 +3251,22 @@ namespace AudioPlayerTask
                 }
                 catch { }
                 var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                bool shuffle = ls.ContainsKey("ShuffleMode") ? (bool)ls["ShuffleMode"] : false;
-                int repeat = ls.ContainsKey("RepeatMode") ? (int)ls["RepeatMode"] : 0;
+                bool shuffle = SafeGetBool(ls, "ShuffleMode", false);
+                int repeat = SafeGetInt(ls, "RepeatMode", 0);
+                if (!shuffle && repeat != 1 && !(repeat == 2 && !isManualUserSkip) && _currentTrackIndex - 1 < 0)
+                {
+                    _currentTrackIndex = 0;
+                    if (!_isCurrentTrackLive)
+                    {
+                        try { if (_mediaPlayer != null) { _mediaPlayer.Position = TimeSpan.Zero; _mediaPlayer.Play(); } } catch { }
+                    }
+                    return;
+                }
                 if (repeat == 2 && !isManualUserSkip) { ResetRetryState(); StartPlaybackAsync(); return; }
                 ResetRetryState();
                 ClearPreResolvedState();
                 if (shuffle) _currentTrackIndex = _rand.Next(0, _trackList.Count);
-                else { _currentTrackIndex--; if (_currentTrackIndex < 0) { if (repeat == 1) _currentTrackIndex = _trackList.Count - 1; else { _currentTrackIndex = 0; try { if (_mediaPlayer != null) { _mediaPlayer.Position = TimeSpan.Zero; _mediaPlayer.Play(); } } catch { } return; } } }
+                else { _currentTrackIndex--; if (_currentTrackIndex < 0) _currentTrackIndex = repeat == 1 ? _trackList.Count - 1 : 0; }
             }
             StartPlaybackAsync();
         }
@@ -3248,7 +3448,9 @@ namespace AudioPlayerTask
                     _systemControls.PlaybackStatus = MediaPlaybackStatus.Playing;
 
                     // Resumed after a pause that stopped the monitor
-                    if (_playbackMonitorTimer == null && _trackList.Count > 0) StartPlaybackMonitor();
+                    int count;
+                    lock (_playlistLock) { count = _trackList.Count; }
+                    if (_playbackMonitorTimer == null && count > 0) StartPlaybackMonitor();
                 }
                 else if (sender.CurrentState == MediaPlayerState.Paused)
                 {

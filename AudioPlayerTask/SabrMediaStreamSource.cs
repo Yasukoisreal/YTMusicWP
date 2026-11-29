@@ -42,7 +42,7 @@ namespace AudioPlayerTask
             public MediaStreamSourceSampleRequestDeferral Deferral;
         }
         private readonly List<PendingRequest> _pendingRequests = new List<PendingRequest>();
-        private readonly Dictionary<int, MemoryStream> _pendingSegments = new Dictionary<int, MemoryStream>();
+        private readonly Dictionary<int, SegmentBuffer> _pendingSegments = new Dictionary<int, SegmentBuffer>();
 
         private class ParsedMediaHeader
         {
@@ -330,6 +330,7 @@ namespace AudioPlayerTask
 
         [ThreadStatic] private static bool _completingDeferral;
         private int _drainScheduled;
+        private int _loopGeneration;
 
         /// <summary>Answers the waiting sample requests on a thread-pool thread (never on the network thread or under a lock).</summary>
         private void ScheduleDrain()
@@ -337,8 +338,23 @@ namespace AudioPlayerTask
             if (Interlocked.Exchange(ref _drainScheduled, 1) == 1) return;
             var ignored = Task.Run(() =>
             {
-                Interlocked.Exchange(ref _drainScheduled, 0);
-                DrainPendingRequests();
+                bool needReschedule = false;
+                try
+                {
+                    DrainPendingRequests();
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _drainScheduled, 0);
+                    if (!_isDisposed)
+                    {
+                        lock (_queueLock)
+                        {
+                            needReschedule = _pendingRequests.Count > 0 && _sampleQueue.Count > 0;
+                        }
+                    }
+                }
+                if (needReschedule) ScheduleDrain();
             });
         }
 
@@ -352,7 +368,14 @@ namespace AudioPlayerTask
                     if (_pendingRequests.Count == 0 || _sampleQueue.Count == 0) return;
                     p = _pendingRequests[0];
                     _pendingRequests.RemoveAt(0);
-                    p.Request.Sample = DequeueSample();
+                    try
+                    {
+                        p.Request.Sample = DequeueSample();
+                    }
+                    catch
+                    {
+                        try { p.Request.Sample = null; } catch { }
+                    }
                 }
                 _completingDeferral = true;
                 try { p.Deferral.Complete(); }
@@ -453,38 +476,53 @@ namespace AudioPlayerTask
             _playbackRate = playbackRate;
             if (_streamingTask == null || _streamingTask.IsCompleted)
             {
-                var token = _cts.Token;
-                _streamingTask = Task.Run(() => StreamingLoopAsync(token), token);
+                CancellationToken token = CancellationToken.None;
+                int gen;
+                lock (_queueLock)
+                {
+                    if (_isDisposed || _cts == null) return;
+                    gen = _loopGeneration;
+                    token = _cts.Token;
+                }
+                _streamingTask = Task.Run(() => StreamingLoopAsync(token, gen), token);
             }
         }
 
         private void RestartStreamingAt(long positionMs)
         {
-            if (_cts != null)
+            CancellationToken token = CancellationToken.None;
+            int gen;
+            lock (_queueLock)
             {
-                try { _cts.Cancel(); _cts.Dispose(); } catch { }
+                if (_isDisposed) return;
+                gen = ++_loopGeneration;
+                if (_cts != null)
+                {
+                    try { _cts.Cancel(); _cts.Dispose(); } catch { }
+                }
+                _cts = new CancellationTokenSource();
+                _currentPositionMs = positionMs;
+                _requestNumber = 0;
+                _lastSpsCode = 0;
+                _consecutiveEmptyChunks = 0;
+                _formatsInitialized = false;
+                _downloadedSequences.Clear();
+                _firstMediaHeaderSeqNum = -1;
+                _lastMediaHeaderSeqNum = -1;
+                _lastMediaHeaderStartMs = 0;
+                _lastMediaHeaderDurationMs = 0;
+                _lastEnqueuedLiveSeqNum = -1;
+                _liveHeadSeq = -1;
+                _liveHeadTimeMs = -1;
+                _liveHeadSeekTimeMs = 0;
+                _serverBackoffMs = 0;
+                _pendingMediaHeaders.Clear();
+                _pendingSegments.Clear();
+                _lastSuccessfulChunkTime = DateTime.MinValue;
+                token = _cts.Token;
             }
-            _cts = new CancellationTokenSource();
-            _currentPositionMs = positionMs;
-            _requestNumber = 0;
-            _lastSpsCode = 0;
-            _consecutiveEmptyChunks = 0;
-            _formatsInitialized = false;
-            _downloadedSequences.Clear();
-            _firstMediaHeaderSeqNum = -1;
-            _lastMediaHeaderSeqNum = -1;
-            _lastMediaHeaderStartMs = 0;
-            _lastMediaHeaderDurationMs = 0;
-            _lastEnqueuedLiveSeqNum = -1;
-            _liveHeadSeq = -1;
-            _liveHeadTimeMs = -1;
-            _liveHeadSeekTimeMs = 0;
-            _serverBackoffMs = 0;
-            _pendingMediaHeaders.Clear();
-            _lastSuccessfulChunkTime = DateTime.MinValue;
 
-            var token = _cts.Token;
-            _streamingTask = Task.Run(() => StreamingLoopAsync(token), token);
+            _streamingTask = Task.Run(() => StreamingLoopAsync(token, gen), token);
         }
 
         private async Task<int> FetchChunkAsync(int rn, CancellationToken ct)
@@ -600,15 +638,27 @@ namespace AudioPlayerTask
                         return -1;
                     }
 
-                    // Stream-read UMP parts directly from network response stream
-                    using (var winrtStream = await resp.Content.ReadAsInputStreamAsync().AsTask(ct).ConfigureAwait(false))
+                    try
                     {
-                        var reader = new NativeBufferReader(winrtStream, 32 * 1024);
-                        await UmpParser.ProcessStreamAsync(reader.ReadAsync, OnUmpPartReceived, ct).ConfigureAwait(false);
-                    }
+                        // Stream-read UMP parts directly from network response stream
+                        using (var winrtStream = await resp.Content.ReadAsInputStreamAsync().AsTask(ct).ConfigureAwait(false))
+                        {
+                            var reader = new NativeBufferReader(winrtStream, 32 * 1024);
+                            await UmpParser.ProcessStreamAsync(reader.ReadAsync, OnUmpPartReceived, ct).ConfigureAwait(false);
+                        }
 
-                    // Flush any completed media segments that were missing a trailing MEDIA_END
-                    FlushPendingSegments();
+                        // Flush any completed media segments that were missing a trailing MEDIA_END
+                        FlushPendingSegments();
+                    }
+                    catch
+                    {
+                        lock (_queueLock)
+                        {
+                            _pendingSegments.Clear();
+                            _pendingMediaHeaders.Clear();
+                        }
+                        throw;
+                    }
                 }
             }
 
@@ -645,7 +695,7 @@ namespace AudioPlayerTask
             }
         }
 
-        private async Task StreamingLoopAsync(CancellationToken ct)
+        private async Task StreamingLoopAsync(CancellationToken ct, int generation)
         {
             Log("Starting Sabr streaming loop at rn=" + _requestNumber + ", pos=" + _currentPositionMs + "ms, memory " + MemoryReport());
 
@@ -777,6 +827,7 @@ namespace AudioPlayerTask
             Log("Sabr streaming loop terminated");
             lock (_queueLock)
             {
+                if (generation != _loopGeneration) return;
                 if (_holdEndOfStream)
                 {
                     // A replacement stream is on its way: releasing the hold ends this one (HoldEndOfStream)
@@ -806,7 +857,7 @@ namespace AudioPlayerTask
                         int headerId = part.Data[0];
                         lock (_queueLock)
                         {
-                            MemoryStream ms;
+                            SegmentBuffer ms;
                             if (!_pendingSegments.TryGetValue(headerId, out ms))
                             {
                                 ms = TakeSegmentStream();
@@ -821,95 +872,106 @@ namespace AudioPlayerTask
                     if (part.Data != null && part.Data.Length > 0)
                     {
                         int headerId = part.Data[0];
-                        byte[] segBytes = null;
+                        SegmentBuffer segMs = null;
                         ParsedMediaHeader segHeader = null;
                         int segLen = 0;
                         lock (_queueLock)
                         {
-                            MemoryStream ms;
-                            if (_pendingSegments.TryGetValue(headerId, out ms))
+                            if (_pendingSegments.TryGetValue(headerId, out segMs))
                             {
                                 _pendingSegments.Remove(headerId);
-                                segBytes = ms.ToArray();
-                                segLen = segBytes.Length;
-                                ReturnSegmentStream(ms);
+                                segLen = segMs.Length;
                             }
                             _pendingMediaHeaders.TryGetValue(headerId, out segHeader);
                             _pendingMediaHeaders.Remove(headerId);
                         }
 
-                        if (segBytes != null && segLen > 0)
+                        if (segMs != null)
                         {
-                            bool isInit = (segHeader != null) ? segHeader.IsInitSeg : false;
-                            int seq = (segHeader != null) ? segHeader.SequenceNumber : -1;
-                            long startMs = (segHeader != null) ? segHeader.StartMs : 0;
-                            long durMs = (segHeader != null) ? segHeader.DurationMs : 0;
-
-                            // Skip init segments (moov/ftyp only, no playable audio)
-                            if (isInit)
+                            try
                             {
-                                Log("Skipping init segment " + headerId + " (" + segLen + " bytes)");
-                                break;
-                            }
-
-                            if (_isLiveStream)
-                            {
-                                // Discard stale DVR history from cold start (e.g. segment from before SABR_SEEK live head)
-                                if (_liveHeadSeekTimeMs > 0 && startMs > 0 && startMs < _liveHeadSeekTimeMs - 30000)
+                                if (segLen > 0)
                                 {
-                                    Log("Discarding stale DVR segment seq=" + seq + " startMs=" + startMs + " (" + segBytes.Length + " bytes, live seek is " + _liveHeadSeekTimeMs + ")");
-                                    break;
-                                }
+                                    byte[] segBuf = segMs.Data;
+                                    bool isInit = (segHeader != null) ? segHeader.IsInitSeg : false;
+                                    int seq = (segHeader != null) ? segHeader.SequenceNumber : -1;
+                                    long startMs = (segHeader != null) ? segHeader.StartMs : 0;
+                                    long durMs = (segHeader != null) ? segHeader.DurationMs : 0;
 
-                                // Enforce monotonic sequence order in live streams (never jump backwards or replay)
-                                if (_lastEnqueuedLiveSeqNum >= 0 && seq >= 0 && seq <= _lastEnqueuedLiveSeqNum)
-                                {
-                                    Log("Skipping duplicate/out-of-order live seq=" + seq + " (last enqueued was " + _lastEnqueuedLiveSeqNum + ")");
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                // Deduplicate for VOD: skip if we already parsed this sequence number
-                                if (seq >= 0 && _downloadedSequences.Contains(seq))
-                                {
-                                    Log("Skipping duplicate seq=" + seq + " (" + segBytes.Length + " bytes)");
-                                    break;
-                                }
-                            }
-
-                            int samples = ParseAndEnqueueFmp4(segBytes, 0, segLen);
-                            if (samples > 0)
-                            {
-                                if (seq >= 0)
-                                {
-                                    if (_firstMediaHeaderSeqNum < 0) _firstMediaHeaderSeqNum = seq;
-                                    _lastMediaHeaderSeqNum = seq;
-                                    _lastMediaHeaderStartMs = startMs;
-                                    _lastMediaHeaderDurationMs = durMs;
-                                    _downloadedSequences.Add(seq);
-                                    if (_isLiveStream) _lastEnqueuedLiveSeqNum = seq;
-
-                                    if (_downloadedSequences.Count > 80)
+                                    // Skip init segments (moov/ftyp only, no playable audio)
+                                    if (isInit)
                                     {
-                                        int threshold = seq - 40;
-                                        var toRemove = new List<int>();
-                                        foreach (int s in _downloadedSequences)
+                                        Log("Skipping init segment " + headerId + " (" + segLen + " bytes)");
+                                        break;
+                                    }
+
+                                    if (_isLiveStream)
+                                    {
+                                        // Discard stale DVR history from cold start (e.g. segment from before SABR_SEEK live head)
+                                        if (_liveHeadSeekTimeMs > 0 && startMs > 0 && startMs < _liveHeadSeekTimeMs - 30000)
                                         {
-                                            if (s < threshold) toRemove.Add(s);
+                                            Log("Discarding stale DVR segment seq=" + seq + " startMs=" + startMs + " (" + segLen + " bytes, live seek is " + _liveHeadSeekTimeMs + ")");
+                                            break;
                                         }
-                                        for (int r = 0; r < toRemove.Count; r++)
+
+                                        // Enforce monotonic sequence order in live streams (never jump backwards or replay)
+                                        if (_lastEnqueuedLiveSeqNum >= 0 && seq >= 0 && seq <= _lastEnqueuedLiveSeqNum)
                                         {
-                                            _downloadedSequences.Remove(toRemove[r]);
+                                            Log("Skipping duplicate/out-of-order live seq=" + seq + " (last enqueued was " + _lastEnqueuedLiveSeqNum + ")");
+                                            break;
                                         }
                                     }
+                                    else
+                                    {
+                                        // Deduplicate for VOD: skip if we already parsed this sequence number
+                                        if (seq >= 0 && _downloadedSequences.Contains(seq))
+                                        {
+                                            Log("Skipping duplicate seq=" + seq + " (" + segLen + " bytes)");
+                                            break;
+                                        }
+                                    }
+
+                                    int samples = ParseAndEnqueueFmp4(segBuf, 0, segLen);
+                                    if (samples > 0)
+                                    {
+                                        if (seq >= 0)
+                                        {
+                                            if (_firstMediaHeaderSeqNum < 0) _firstMediaHeaderSeqNum = seq;
+                                            _lastMediaHeaderSeqNum = seq;
+                                            _lastMediaHeaderStartMs = startMs;
+                                            _lastMediaHeaderDurationMs = durMs;
+                                            _downloadedSequences.Add(seq);
+                                            if (_isLiveStream) _lastEnqueuedLiveSeqNum = seq;
+
+                                            if (_downloadedSequences.Count > 80)
+                                            {
+                                                int threshold = seq - 40;
+                                                var toRemove = new List<int>();
+                                                foreach (int s in _downloadedSequences)
+                                                {
+                                                    if (s < threshold) toRemove.Add(s);
+                                                }
+                                                for (int r = 0; r < toRemove.Count; r++)
+                                                {
+                                                    _downloadedSequences.Remove(toRemove[r]);
+                                                }
+                                            }
+                                        }
+                                        _lastSuccessfulChunkTime = DateTime.UtcNow;
+                                        LogChunk("Segment " + headerId + " seq=" + seq + " finalized: " + samples + " samples parsed (" + segLen + " bytes)");
+                                    }
+                                    else
+                                    {
+                                        Log("Segment " + headerId + " received (" + segLen + " bytes, no audio samples)");
+                                    }
                                 }
-                                _lastSuccessfulChunkTime = DateTime.UtcNow;
-                                LogChunk("Segment " + headerId + " seq=" + seq + " finalized: " + samples + " samples parsed (" + segLen + " bytes)");
                             }
-                            else
+                            finally
                             {
-                                Log("Segment " + headerId + " received (" + segLen + " bytes, no audio samples)");
+                                lock (_queueLock)
+                                {
+                                    ReturnSegmentStream(segMs);
+                                }
                             }
                         }
                     }
@@ -1057,20 +1119,51 @@ namespace AudioPlayerTask
 
         // A live segment is ~82 KB, so its MemoryStream grows to 128 KB: a large-object-heap allocation every 5 s that the
         // GC never compacts. One stream is reused instead (callers hold _queueLock).
-        private MemoryStream _spareSegmentStream;
-
-        private MemoryStream TakeSegmentStream()
+        private sealed class SegmentBuffer
         {
-            var ms = _spareSegmentStream ?? new MemoryStream(128 * 1024);
-            _spareSegmentStream = null;
-            ms.SetLength(0);
-            return ms;
+            public byte[] Data = new byte[128 * 1024];
+            public int Length;
+
+            public void Reset()
+            {
+                Length = 0;
+            }
+
+            public void Write(byte[] src, int offset, int count)
+            {
+                if (count <= 0) return;
+                int needed = Length + count;
+                if (needed > Data.Length)
+                {
+                    int newCap = Data.Length;
+                    while (newCap < needed && newCap < (1 << 30))
+                    {
+                        newCap <<= 1;
+                    }
+                    if (newCap < needed) newCap = needed;
+                    var grown = new byte[newCap];
+                    System.Buffer.BlockCopy(Data, 0, grown, 0, Length);
+                    Data = grown;
+                }
+                System.Buffer.BlockCopy(src, offset, Data, Length, count);
+                Length += count;
+            }
         }
 
-        private void ReturnSegmentStream(MemoryStream ms)
+        private SegmentBuffer _spareSegmentStream;
+
+        private SegmentBuffer TakeSegmentStream()
         {
-            if (_spareSegmentStream == null && ms.Capacity <= 512 * 1024) _spareSegmentStream = ms;
-            else ms.Dispose();
+            var buf = _spareSegmentStream ?? new SegmentBuffer();
+            _spareSegmentStream = null;
+            buf.Reset();
+            return buf;
+        }
+
+        private void ReturnSegmentStream(SegmentBuffer buf)
+        {
+            if (buf == null) return;
+            if (_spareSegmentStream == null && buf.Data.Length <= 512 * 1024) _spareSegmentStream = buf;
         }
 
         /// <summary>The audio task's memory use against its cap (the task is killed with code 14 when it reaches it).</summary>
@@ -1094,48 +1187,55 @@ namespace AudioPlayerTask
                 for (int i = 0; i < keys.Count; i++)
                 {
                     int hid = keys[i];
-                    MemoryStream ms = _pendingSegments[hid];
+                    SegmentBuffer ms = _pendingSegments[hid];
                     _pendingSegments.Remove(hid);
-                    byte[] segBytes = ms.ToArray();
-                    ReturnSegmentStream(ms);
+                    int segLen = ms.Length;
+                    byte[] segBuf = segLen > 0 ? ms.Data : null;
 
-                    ParsedMediaHeader segHeader = null;
-                    _pendingMediaHeaders.TryGetValue(hid, out segHeader);
-                    _pendingMediaHeaders.Remove(hid);
-
-                    if (segBytes.Length > 0)
+                    try
                     {
-                        bool isInit = (segHeader != null) ? segHeader.IsInitSeg : false;
-                        int seq = (segHeader != null) ? segHeader.SequenceNumber : -1;
-                        long startMs = (segHeader != null) ? segHeader.StartMs : 0;
-                        long durMs = (segHeader != null) ? segHeader.DurationMs : 0;
+                        ParsedMediaHeader segHeader = null;
+                        _pendingMediaHeaders.TryGetValue(hid, out segHeader);
+                        _pendingMediaHeaders.Remove(hid);
 
-                        if (isInit) continue;
+                        if (segLen > 0 && segBuf != null)
+                        {
+                            bool isInit = (segHeader != null) ? segHeader.IsInitSeg : false;
+                            int seq = (segHeader != null) ? segHeader.SequenceNumber : -1;
+                            long startMs = (segHeader != null) ? segHeader.StartMs : 0;
+                            long durMs = (segHeader != null) ? segHeader.DurationMs : 0;
 
-                        if (_isLiveStream)
-                        {
-                            if (_liveHeadSeekTimeMs > 0 && startMs > 0 && startMs < _liveHeadSeekTimeMs - 30000) continue;
-                            if (_lastEnqueuedLiveSeqNum >= 0 && seq >= 0 && seq <= _lastEnqueuedLiveSeqNum) continue;
-                        }
-                        else
-                        {
-                            if (seq >= 0 && _downloadedSequences.Contains(seq)) continue;
-                        }
+                            if (isInit) continue;
 
-                        int samples = ParseAndEnqueueFmp4(segBytes, 0, segBytes.Length);
-                        if (samples > 0)
-                        {
-                            if (seq >= 0)
+                            if (_isLiveStream)
                             {
-                                if (_firstMediaHeaderSeqNum < 0) _firstMediaHeaderSeqNum = seq;
-                                _lastMediaHeaderSeqNum = seq;
-                                _lastMediaHeaderStartMs = startMs;
-                                _lastMediaHeaderDurationMs = durMs;
-                                _downloadedSequences.Add(seq);
-                                if (_isLiveStream) _lastEnqueuedLiveSeqNum = seq;
+                                if (_liveHeadSeekTimeMs > 0 && startMs > 0 && startMs < _liveHeadSeekTimeMs - 30000) continue;
+                                if (_lastEnqueuedLiveSeqNum >= 0 && seq >= 0 && seq <= _lastEnqueuedLiveSeqNum) continue;
                             }
-                            Log("Flushed segment " + hid + " seq=" + seq + ": " + samples + " samples (" + segBytes.Length + " bytes)");
+                            else
+                            {
+                                if (seq >= 0 && _downloadedSequences.Contains(seq)) continue;
+                            }
+
+                            int samples = ParseAndEnqueueFmp4(segBuf, 0, segLen);
+                            if (samples > 0)
+                            {
+                                if (seq >= 0)
+                                {
+                                    if (_firstMediaHeaderSeqNum < 0) _firstMediaHeaderSeqNum = seq;
+                                    _lastMediaHeaderSeqNum = seq;
+                                    _lastMediaHeaderStartMs = startMs;
+                                    _lastMediaHeaderDurationMs = durMs;
+                                    _downloadedSequences.Add(seq);
+                                    if (_isLiveStream) _lastEnqueuedLiveSeqNum = seq;
+                                }
+                                Log("Flushed segment " + hid + " seq=" + seq + ": " + samples + " samples (" + segLen + " bytes)");
+                            }
                         }
+                    }
+                    finally
+                    {
+                        ReturnSegmentStream(ms);
                     }
                 }
             }
@@ -1169,16 +1269,25 @@ namespace AudioPlayerTask
             bool hasFlags = (flags & 0x000400) != 0;
             bool hasCompTime = (flags & 0x000800) != 0;
 
+            int limit = offset + length;
+            int entrySize = (hasDuration ? 4 : 0) + (hasSize ? 4 : 0) + (hasFlags ? 4 : 0) + (hasCompTime ? 4 : 0);
             int[] sampleSizes = new int[sampleCount];
-            for (int i = 0; i < sampleCount; i++)
+            if (entrySize > 0)
             {
-                if (cur >= offset + length) break;
-                if (hasDuration) cur += 4;
-                int sz = hasSize ? ReadInt32BE(chunk, cur) : 0;
-                cur += 4;
-                if (hasFlags) cur += 4;
-                if (hasCompTime) cur += 4;
-                sampleSizes[i] = sz;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    if (cur + entrySize > limit) break;
+                    if (hasDuration) cur += 4;
+                    int sz = 0;
+                    if (hasSize)
+                    {
+                        sz = ReadInt32BE(chunk, cur);
+                        cur += 4;
+                    }
+                    if (hasFlags) cur += 4;
+                    if (hasCompTime) cur += 4;
+                    sampleSizes[i] = sz;
+                }
             }
 
             int rawOffset = mdatPos + 4;
@@ -1282,17 +1391,9 @@ namespace AudioPlayerTask
                 }
                 _sampleQueue.Clear();
 
-                foreach (var kvp in _pendingSegments)
-                {
-                    try { kvp.Value.Dispose(); } catch { }
-                }
                 _pendingSegments.Clear();
                 _pendingMediaHeaders.Clear();
-                if (_spareSegmentStream != null)
-                {
-                    _spareSegmentStream.Dispose();
-                    _spareSegmentStream = null;
-                }
+                _spareSegmentStream = null;
             }
 
             if (_httpClient != null)

@@ -63,7 +63,8 @@ namespace YTMusicWP.Services
             if (durationStr.StartsWith("PT", StringComparison.OrdinalIgnoreCase))
             {
                 var match = IsoDurationRegex.Match(durationStr);
-                if (match.Success)
+                if (match.Success &&
+                    (match.Groups["hours"].Success || match.Groups["minutes"].Success || match.Groups["seconds"].Success))
                 {
                     double hrs = 0, min = 0, sec = 0;
                     if (match.Groups["hours"].Success)

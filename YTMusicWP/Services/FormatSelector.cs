@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace YTMusicWP.Services
 {
@@ -17,15 +18,17 @@ namespace YTMusicWP.Services
         public string Url { get; set; }
         public string MimeType { get; set; }
         public int Bitrate { get; set; }
+        public int SampleRate { get; set; }
 
         public StreamFormatInfo() { }
 
-        public StreamFormatInfo(int itag, string url, string mimeType = null, int bitrate = 0)
+        public StreamFormatInfo(int itag, string url, string mimeType = null, int bitrate = 0, int sampleRate = 0)
         {
             Itag = itag;
             Url = url;
             MimeType = mimeType;
             Bitrate = bitrate;
+            SampleRate = sampleRate;
         }
     }
 
@@ -57,8 +60,27 @@ namespace YTMusicWP.Services
         public static bool IsLiveStreamUrl(string url)
         {
             if (string.IsNullOrEmpty(url)) return false;
-            return url.IndexOf("live=1", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   url.IndexOf("live/1", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            int qIdx = url.IndexOf("live=1", StringComparison.OrdinalIgnoreCase);
+            while (qIdx >= 0)
+            {
+                bool validPrefix = qIdx > 0 && (url[qIdx - 1] == '?' || url[qIdx - 1] == '&');
+                int after = qIdx + 6;
+                bool validSuffix = after >= url.Length || url[after] == '&';
+                if (validPrefix && validSuffix) return true;
+                qIdx = url.IndexOf("live=1", qIdx + 1, StringComparison.OrdinalIgnoreCase);
+            }
+
+            int pIdx = url.IndexOf("/live/1", StringComparison.OrdinalIgnoreCase);
+            while (pIdx >= 0)
+            {
+                int after = pIdx + 7;
+                bool validSuffix = after >= url.Length || url[after] == '/' || url[after] == '?';
+                if (validSuffix) return true;
+                pIdx = url.IndexOf("/live/1", pIdx + 1, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
         }
 
         public static bool IsValidStreamUrl(string url)
@@ -73,11 +95,14 @@ namespace YTMusicWP.Services
         {
             if (fmt == null || !IsValidStreamUrl(fmt.Url)) return false;
 
-            // Reject WebM and Opus formats (not natively supported by WP8.1 MediaEngine)
+            // Reject WebM, Opus, AV1, and HEVC formats (not usable as WP8.1 audio tracks)
             if (!string.IsNullOrEmpty(fmt.MimeType))
             {
                 if (fmt.MimeType.IndexOf("webm", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    fmt.MimeType.IndexOf("opus", StringComparison.OrdinalIgnoreCase) >= 0)
+                    fmt.MimeType.IndexOf("opus", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    fmt.MimeType.IndexOf("av01", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    fmt.MimeType.IndexOf("hev1", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    fmt.MimeType.IndexOf("hvc1", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     return false;
                 }
@@ -94,9 +119,16 @@ namespace YTMusicWP.Services
 
                 if (fmt.MimeType.IndexOf("video/mp4", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    // Filter out video-only itags without audio track
+                    // Filter out video-only itags without audio track (H.264, AV1, HFR, 4K)
                     int itag = fmt.Itag;
-                    if (itag == 133 || itag == 134 || itag == 135 || itag == 136 || itag == 137 || itag == 138 || itag == 160 || itag == 264 || itag == 298 || itag == 299)
+                    if (itag == 133 || itag == 134 || itag == 135 || itag == 136 || itag == 137 || itag == 138 ||
+                        itag == 160 || itag == 264 || itag == 266 || itag == 298 || itag == 299 ||
+                        (itag >= 394 && itag <= 402) || itag == 571 || (itag >= 694 && itag <= 702))
+                        return false;
+
+                    // If codecs parameter is explicitly present for video/mp4 and has only one codec (no audio), reject
+                    int codecsIdx = fmt.MimeType.IndexOf("codecs=", StringComparison.OrdinalIgnoreCase);
+                    if (codecsIdx >= 0 && fmt.MimeType.IndexOf(',', codecsIdx) < 0)
                         return false;
 
                     return true;
@@ -134,6 +166,20 @@ namespace YTMusicWP.Services
             }
 
             return null;
+        }
+
+        public static string FormatSampleRateKHz(int sampleRateHz)
+        {
+            return AudioQualityFormatter.FormatSampleRateKHz(sampleRateHz);
+        }
+
+        /// <summary>
+        /// SimpMusic-style stream quality caption ("128 kbps · 44.1 kHz", "AAC · 44.1 kHz" for muxed streams, or "LIVE").
+        /// Never reports combined video+audio muxed bitrate (itag 18/22) as audio bitrate.
+        /// </summary>
+        public static string FormatAudioQualityLabel(int itag, string mimeType, int bitrateBps, int sampleRateHz, bool isLive = false)
+        {
+            return AudioQualityFormatter.Format(itag, mimeType, bitrateBps, sampleRateHz, isLive);
         }
     }
 }

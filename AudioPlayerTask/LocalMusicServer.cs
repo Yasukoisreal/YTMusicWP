@@ -716,11 +716,13 @@ namespace AudioPlayerTask
             if (s.Queue != null && s.Queue.Count > 0)
             {
                 sb.Append(",\"queue\":[");
+                bool firstQ = true;
                 for (int i = 0; i < s.Queue.Count; i++)
                 {
                     var q = s.Queue[i];
                     if (q == null) continue;
-                    if (i > 0) sb.Append(",");
+                    if (!firstQ) sb.Append(",");
+                    firstQ = false;
                     sb.Append("{");
                     sb.Append("\"id\":").Append(q.Id).Append(",");
                     sb.Append("\"title\":\"").Append(EscapeJson(q.Title ?? "")).Append("\",");
@@ -738,11 +740,13 @@ namespace AudioPlayerTask
             if (s.CustomActions != null && s.CustomActions.Count > 0)
             {
                 sb.Append(",\"customActions\":[");
+                bool firstA = true;
                 for (int i = 0; i < s.CustomActions.Count; i++)
                 {
                     var ca = s.CustomActions[i];
                     if (ca == null) continue;
-                    if (i > 0) sb.Append(",");
+                    if (!firstA) sb.Append(",");
+                    firstA = false;
                     sb.Append("{");
                     sb.Append("\"action\":\"").Append(EscapeJson(ca.Action ?? "")).Append("\",");
                     sb.Append("\"name\":\"").Append(EscapeJson(ca.Name ?? "")).Append("\",");

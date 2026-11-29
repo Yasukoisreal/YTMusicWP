@@ -29,7 +29,13 @@ namespace AudioPlayerTask
 
         private MediaStreamSource _mss;
         private readonly object _queueLock = new object();
-        private readonly Queue<MediaStreamSample> _sampleQueue = new Queue<MediaStreamSample>();
+        private struct QueuedFrame
+        {
+            public byte[] Data;
+            public long Ticks;
+        }
+        private readonly Queue<QueuedFrame> _sampleQueue = new Queue<QueuedFrame>();
+        private static readonly TimeSpan FrameDuration = TimeSpan.FromTicks(232199); // 1024 samples at 44100Hz (~23.22ms)
         private struct PendingRequest
         {
             public MediaStreamSourceSampleRequest Request;
@@ -113,27 +119,25 @@ namespace AudioPlayerTask
             }
         }
 
+        private MediaStreamSample DequeueSample()
+        {
+            var frame = _sampleQueue.Dequeue();
+            var sample = MediaStreamSample.CreateFromBuffer(frame.Data.AsBuffer(), TimeSpan.FromTicks(frame.Ticks));
+            sample.Duration = FrameDuration;
+            sample.KeyFrame = true;
+            return sample;
+        }
+
         private void Mss_Starting(MediaStreamSource sender, MediaStreamSourceStartingEventArgs args)
         {
             Log("Mss_Starting -> SetActualStartPosition(Zero)");
+            bool shouldDrain = false;
             lock (_queueLock)
             {
-                // Fulfill any pending requests if samples are available
-                while (_pendingRequests.Count > 0 && _sampleQueue.Count > 0)
-                {
-                    var p = _pendingRequests[0];
-                    _pendingRequests.RemoveAt(0);
-                    try
-                    {
-                        p.Request.Sample = _sampleQueue.Dequeue();
-                        p.Deferral.Complete();
-                    }
-                    catch { }
-                }
-                // Do NOT complete remaining deferrals with null samples, as that signals EOS to WinRT!
-                // Leave any remaining pending requests in _pendingRequests so DownloadLoop can fulfill them.
+                shouldDrain = _pendingRequests.Count > 0 && _sampleQueue.Count > 0;
             }
             args.Request.SetActualStartPosition(TimeSpan.Zero);
+            if (shouldDrain) ScheduleDrain();
         }
 
         private void Mss_Paused(MediaStreamSource sender, object args)
@@ -159,7 +163,7 @@ namespace AudioPlayerTask
                 {
                     if (_sampleQueue.Count > 0 && !nested)
                     {
-                        request.Sample = _sampleQueue.Dequeue();
+                        request.Sample = DequeueSample();
                         return;
                     }
 
@@ -195,7 +199,9 @@ namespace AudioPlayerTask
         {
             try
             {
-                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, ct))
+                var internalCts = _cts;
+                if (_isDisposed || internalCts == null) return false;
+                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(internalCts.Token, ct))
                 {
                     var token = linkedCts.Token;
 
@@ -475,23 +481,30 @@ namespace AudioPlayerTask
             bool hasFlags = (flags & 0x000400) != 0;
             bool hasCompTime = (flags & 0x000800) != 0;
 
+            int entrySize = (hasDuration ? 4 : 0) + (hasSize ? 4 : 0) + (hasFlags ? 4 : 0) + (hasCompTime ? 4 : 0);
             int[] sampleSizes = new int[sampleCount];
-            for (int i = 0; i < sampleCount; i++)
+            if (entrySize > 0)
             {
-                if (cur >= chunk.Length) break;
-                if (hasDuration) cur += 4;
-                int sz = hasSize ? ReadInt32BE(chunk, cur) : 0;
-                cur += 4;
-                if (hasFlags) cur += 4;
-                if (hasCompTime) cur += 4;
-                sampleSizes[i] = sz;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    if (cur + entrySize > chunk.Length) break;
+                    if (hasDuration) cur += 4;
+                    int sz = 0;
+                    if (hasSize)
+                    {
+                        sz = ReadInt32BE(chunk, cur);
+                        cur += 4;
+                    }
+                    if (hasFlags) cur += 4;
+                    if (hasCompTime) cur += 4;
+                    sampleSizes[i] = sz;
+                }
             }
 
             // In fMP4, mdat payload starts 4 bytes after 'mdat' fourcc
             int rawOffset = mdatPos + 4;
             if (rawOffset >= chunk.Length) return 0;
 
-            var sampleDuration = TimeSpan.FromTicks(232199); // 1024 samples at 44100Hz = 23.21995ms
             int parsedCount = 0;
 
             lock (_queueLock)
@@ -516,14 +529,9 @@ namespace AudioPlayerTask
 
                     // Monotonic, continuous timestamping based on sample index
                     long ticks = (long)(_sampleIndex * (1024.0 / 44100.0 * 10000000.0));
-                    var timestamp = TimeSpan.FromTicks(ticks);
                     _sampleIndex++;
 
-                    var sample = MediaStreamSample.CreateFromBuffer(adtsFrame.AsBuffer(), timestamp);
-                    sample.Duration = sampleDuration;
-                    sample.KeyFrame = true;
-
-                    _sampleQueue.Enqueue(sample);
+                    _sampleQueue.Enqueue(new QueuedFrame { Data = adtsFrame, Ticks = ticks });
                     parsedCount++;
                 }
             }
@@ -543,8 +551,23 @@ namespace AudioPlayerTask
             if (Interlocked.Exchange(ref _drainScheduled, 1) == 1) return;
             var ignored = Task.Run(() =>
             {
-                Interlocked.Exchange(ref _drainScheduled, 0);
-                DrainPendingRequests();
+                bool needReschedule = false;
+                try
+                {
+                    DrainPendingRequests();
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _drainScheduled, 0);
+                    if (!_isDisposed)
+                    {
+                        lock (_queueLock)
+                        {
+                            needReschedule = _pendingRequests.Count > 0 && _sampleQueue.Count > 0;
+                        }
+                    }
+                }
+                if (needReschedule) ScheduleDrain();
             });
         }
 
@@ -558,7 +581,14 @@ namespace AudioPlayerTask
                     if (_pendingRequests.Count == 0 || _sampleQueue.Count == 0) return;
                     p = _pendingRequests[0];
                     _pendingRequests.RemoveAt(0);
-                    p.Request.Sample = _sampleQueue.Dequeue();
+                    try
+                    {
+                        p.Request.Sample = DequeueSample();
+                    }
+                    catch
+                    {
+                        try { p.Request.Sample = null; } catch { }
+                    }
                 }
                 _completingDeferral = true;
                 try { p.Deferral.Complete(); }
@@ -600,6 +630,7 @@ namespace AudioPlayerTask
                 {
                     _cts.Cancel();
                     _cts.Dispose();
+                    _cts = null;
                 }
             }
             catch { }

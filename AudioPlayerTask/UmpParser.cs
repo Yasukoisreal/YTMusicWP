@@ -197,6 +197,8 @@ namespace AudioPlayerTask
             return ProcessAsync(new ChunkedStreamReader(read, 32768), onPartReceived, ct);
         }
 
+        private static readonly byte[] EmptyPayload = new byte[0];
+
         private static async Task ProcessAsync(ChunkedStreamReader reader, Action<UmpPart> onPartReceived, CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
@@ -210,8 +212,8 @@ namespace AudioPlayerTask
                 byte[] payload = null;
                 if (partSize > 0)
                 {
-                    // Sanity check to protect WP8.1 512MB RAM from malformed huge payloads
-                    if (partSize > 10 * 1024 * 1024)
+                    // Sanity check to protect WP8.1 20MB Background Task / 512MB RAM from malformed huge payloads
+                    if (partSize > 2 * 1024 * 1024)
                     {
                         break;
                     }
@@ -224,7 +226,7 @@ namespace AudioPlayerTask
                 }
                 else
                 {
-                    payload = new byte[0];
+                    payload = EmptyPayload;
                 }
 
                 var part = new UmpPart
@@ -236,6 +238,50 @@ namespace AudioPlayerTask
 
                 onPartReceived(part);
             }
+        }
+
+        private static bool TryReadProtobufVarint(byte[] data, ref int idx, out ulong value)
+        {
+            value = 0;
+            int shift = 0;
+            while (idx < data.Length && shift < 64)
+            {
+                byte b = data[idx++];
+                value |= (ulong)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0) return true;
+                shift += 7;
+            }
+            return false;
+        }
+
+        private static bool TrySkipProtobufField(byte[] data, int wireType, ref int idx)
+        {
+            if (wireType == 0)
+            {
+                ulong dummy;
+                return TryReadProtobufVarint(data, ref idx, out dummy);
+            }
+            if (wireType == 2)
+            {
+                ulong ulen;
+                if (!TryReadProtobufVarint(data, ref idx, out ulen)) return false;
+                if (ulen > (ulong)(data.Length - idx)) return false;
+                idx += (int)ulen;
+                return true;
+            }
+            if (wireType == 1)
+            {
+                if (data.Length - idx < 8) return false;
+                idx += 8;
+                return true;
+            }
+            if (wireType == 5)
+            {
+                if (data.Length - idx < 4) return false;
+                idx += 4;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -250,45 +296,20 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
                     if (fieldNum == 1 && wireType == 2)
                     {
-                        int len = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-
-                        if (len > 0 && idx + len <= data.Length)
-                        {
-                            return Encoding.UTF8.GetString(data, idx, len);
-                        }
+                        ulong ulen;
+                        if (!TryReadProtobufVarint(data, ref idx, out ulen)) break;
+                        if (ulen > (ulong)(data.Length - idx)) break;
+                        int len = (int)ulen;
+                        if (len > 0) return Encoding.UTF8.GetString(data, idx, len);
                     }
-                    else if (wireType == 0)
-                    {
-                        while (idx < data.Length && (data[idx++] & 0x80) != 0) { }
-                    }
-                    else if (wireType == 2)
-                    {
-                        int len = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        idx += len;
-                    }
-                    else
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
                         break;
                     }
@@ -315,23 +336,18 @@ namespace AudioPlayerTask
 
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
                     if (fieldNum == 1 && wireType == 2)
                     {
-                        int len = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-
-                        if (len > 0 && idx + len <= data.Length)
+                        ulong ulen;
+                        if (!TryReadProtobufVarint(data, ref idx, out ulen)) break;
+                        if (ulen > (ulong)(data.Length - idx)) break;
+                        int len = (int)ulen;
+                        if (len > 0)
                         {
                             type = Encoding.UTF8.GetString(data, idx, len);
                             idx += len;
@@ -339,35 +355,11 @@ namespace AudioPlayerTask
                     }
                     else if (fieldNum == 2 && wireType == 0)
                     {
-                        int val = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            val |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        code = val;
+                        ulong val;
+                        if (!TryReadProtobufVarint(data, ref idx, out val)) break;
+                        code = (int)val;
                     }
-                    else if (wireType == 0)
-                    {
-                        while (idx < data.Length && (data[idx++] & 0x80) != 0) { }
-                    }
-                    else if (wireType == 2)
-                    {
-                        int len = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        idx += len;
-                    }
-                    else
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
                         break;
                     }
@@ -404,39 +396,23 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
-                    if (wireType == 0) // varint
+                    if (wireType == 0)
                     {
-                        long val = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            val |= (long)(b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        if (fieldNum == 3) result.HeadSequenceNumber = val;
-                        else if (fieldNum == 4) result.HeadTimeMs = val;
-                        else if (fieldNum == 5) result.WallTimeMs = val;
+                        ulong val;
+                        if (!TryReadProtobufVarint(data, ref idx, out val)) break;
+                        if (fieldNum == 3) result.HeadSequenceNumber = (long)val;
+                        else if (fieldNum == 4) result.HeadTimeMs = (long)val;
+                        else if (fieldNum == 5) result.WallTimeMs = (long)val;
                     }
-                    else if (wireType == 2)
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
-                        int len = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        idx += len;
+                        break;
                     }
-                    else if (wireType == 1) { idx += 8; }
-                    else if (wireType == 5) { idx += 4; }
-                    else break;
                 }
             }
             catch { }
@@ -472,39 +448,23 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
-                    if (wireType == 0) // varint
+                    if (wireType == 0)
                     {
-                        long val = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            val |= (long)(b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        if (fieldNum == 1) result.SeekMediaTime = val;
+                        ulong val;
+                        if (!TryReadProtobufVarint(data, ref idx, out val)) break;
+                        if (fieldNum == 1) result.SeekMediaTime = (long)val;
                         else if (fieldNum == 2) result.SeekMediaTimescale = (int)val;
                         else if (fieldNum == 3) result.SeekSource = (int)val;
                     }
-                    else if (wireType == 2) // length-delimited
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
-                        int len = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        idx += len;
+                        break;
                     }
-                    else if (wireType == 1) { idx += 8; }
-                    else if (wireType == 5) { idx += 4; }
-                    else break;
                 }
             }
             catch { }
@@ -529,43 +489,34 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
                     if (wireType == 0)
                     {
-                        long val = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            val |= (long)(b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
+                        ulong val;
+                        if (!TryReadProtobufVarint(data, ref idx, out val)) break;
                         if (fieldNum == 4) result.BackoffTimeMs = (int)val;
                     }
                     else if (wireType == 2)
                     {
-                        int len = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-
-                        if (fieldNum == 7 && len > 0 && idx + len <= data.Length)
+                        ulong ulen;
+                        if (!TryReadProtobufVarint(data, ref idx, out ulen)) break;
+                        if (ulen > (ulong)(data.Length - idx)) break;
+                        int len = (int)ulen;
+                        if (fieldNum == 7 && len > 0)
                         {
                             result.PlaybackCookie = new byte[len];
                             Buffer.BlockCopy(data, idx, result.PlaybackCookie, 0, len);
                         }
                         idx += len;
                     }
-                    else if (wireType == 1) { idx += 8; }
-                    else if (wireType == 5) { idx += 4; }
-                    else break;
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
+                    {
+                        break;
+                    }
                 }
             }
             catch { }
@@ -584,27 +535,18 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    int tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
-                    if (wireType == 0)
+                    if (fieldNum == 7 && wireType == 2)
                     {
-                        while (idx < data.Length && (data[idx++] & 0x80) != 0) { }
-                    }
-                    else if (wireType == 2)
-                    {
-                        int len = 0;
-                        int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-
-                        if (fieldNum == 7 && len > 0 && idx + len <= data.Length)
+                        ulong ulen;
+                        if (!TryReadProtobufVarint(data, ref idx, out ulen)) break;
+                        if (ulen > (ulong)(data.Length - idx)) break;
+                        int len = (int)ulen;
+                        if (len > 0)
                         {
                             byte[] cookie = new byte[len];
                             Buffer.BlockCopy(data, idx, cookie, 0, len);
@@ -612,7 +554,7 @@ namespace AudioPlayerTask
                         }
                         idx += len;
                     }
-                    else
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
                         break;
                     }
@@ -635,39 +577,18 @@ namespace AudioPlayerTask
                 int idx = 0;
                 while (idx < data.Length)
                 {
-                    byte tag = data[idx++];
-                    int fieldNum = tag >> 3;
-                    int wireType = tag & 0x07;
+                    ulong tag;
+                    if (!TryReadProtobufVarint(data, ref idx, out tag)) break;
+                    int fieldNum = (int)(tag >> 3);
+                    int wireType = (int)(tag & 0x07);
 
                     if (fieldNum == 1 && wireType == 0)
                     {
-                        long val = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            val |= (long)(b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
+                        ulong val;
+                        if (!TryReadProtobufVarint(data, ref idx, out val)) break;
                         return (int)val;
                     }
-                    else if (wireType == 0)
-                    {
-                        while (idx < data.Length && (data[idx++] & 0x80) != 0) { }
-                    }
-                    else if (wireType == 2)
-                    {
-                        int len = 0; int shift = 0;
-                        while (idx < data.Length)
-                        {
-                            byte b = data[idx++];
-                            len |= (b & 0x7F) << shift;
-                            if ((b & 0x80) == 0) break;
-                            shift += 7;
-                        }
-                        idx += len;
-                    }
-                    else
+                    else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {
                         break;
                     }
