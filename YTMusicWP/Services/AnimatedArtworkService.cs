@@ -76,20 +76,39 @@ namespace YTMusicWP.Services
         }
 
         /// <summary>
-        /// URL of a square, looping MP4 for the track's album, or null when there is none (or no confident match).
+        /// URL of a looping MP4 for the track's album, or null when there is none (or no confident match).
         /// </summary>
         /// <param name="targetWidth">Pixel width of the cover on screen; the narrowest H.264 rendition at least this wide is used.</param>
-        public static async Task<string> GetVideoUrlAsync(YouTubeTrack track, int targetWidth, CancellationToken ct)
+        public static Task<string> GetVideoUrlAsync(YouTubeTrack track, int targetWidth, CancellationToken ct)
+        {
+            return GetVideoUrlAsync(track, targetWidth, false, ct);
+        }
+
+        /// <summary>
+        /// URL of a looping MP4 for the track's album (preferring 3:4 motionDetailTall when <paramref name="preferTall"/> is true), or null when none.
+        /// </summary>
+        public static async Task<string> GetVideoUrlAsync(YouTubeTrack track, int targetWidth, bool preferTall, CancellationToken ct)
         {
             if (track == null || string.IsNullOrEmpty(track.VideoId) || track.VideoId.StartsWith("LOCAL:")) return null;
             await LoadCacheAsync();
-            string cached;
-            if (_cache.TryGetValue(track.VideoId, out cached)) return cached.Length > 0 ? cached : null;
+            string cacheKey = (preferTall ? "T:" : "S:") + track.VideoId;
+            string cached = null;
+            await _cacheLock.WaitAsync();
+            try
+            {
+                if (_cache != null)
+                {
+                    if (!_cache.TryGetValue(cacheKey, out cached) && !preferTall)
+                        _cache.TryGetValue(track.VideoId, out cached);
+                }
+            }
+            finally { _cacheLock.Release(); }
+            if (cached != null) return cached.Length > 0 ? cached : null;
 
             string url = null;
             try
             {
-                url = await LookUpAsync(track, targetWidth, ct);
+                url = await LookUpAsync(track, targetWidth, preferTall, ct);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -98,8 +117,8 @@ namespace YTMusicWP.Services
                 Debug.WriteLine("[AnimatedArtwork] lookup failed: " + ex.Message);
                 return null;
             }
-            Debug.WriteLine("[AnimatedArtwork] '" + track.Title + "' -> " + (url ?? "none"));
-            await RememberAsync(track.VideoId, url ?? "");
+            Debug.WriteLine("[AnimatedArtwork] '" + track.Title + "' (" + (preferTall ? "tall" : "square") + ") -> " + (url ?? "none"));
+            await RememberAsync(cacheKey, url ?? "");
             return url;
         }
 
@@ -108,12 +127,24 @@ namespace YTMusicWP.Services
         {
             if (string.IsNullOrEmpty(videoId)) return;
             await LoadCacheAsync();
-            if (_cache.Remove(videoId)) await SaveCacheAsync();
+            bool removed = false;
+            await _cacheLock.WaitAsync();
+            try
+            {
+                if (_cache != null)
+                {
+                    removed = _cache.Remove(videoId);
+                    removed |= _cache.Remove("S:" + videoId);
+                    removed |= _cache.Remove("T:" + videoId);
+                }
+            }
+            finally { _cacheLock.Release(); }
+            if (removed) await SaveCacheAsync();
         }
 
         // ── Lookup ───────────────────────────────────────────────────────────────────────────────────────────
 
-        private static async Task<string> LookUpAsync(YouTubeTrack track, int targetWidth, CancellationToken ct)
+        private static async Task<string> LookUpAsync(YouTubeTrack track, int targetWidth, bool preferTall, CancellationToken ct)
         {
             string artist = PrimaryArtist(track.ChannelName);
             string title = CleanTitle(track.Title);
@@ -144,8 +175,12 @@ namespace YTMusicWP.Services
                 }
                 var ev = album?.SelectToken("attributes.editorialVideo");
                 if (ev == null) continue;
-                // Square cuts only: they replace a square cover
-                master = (string)ev.SelectToken("motionDetailSquare.video") ?? (string)ev.SelectToken("motionSquareVideo1x1.video");
+                master = preferTall
+                    ? ((string)ev.SelectToken("motionDetailTall.video")
+                       ?? (string)ev.SelectToken("motionDetailSquare.video")
+                       ?? (string)ev.SelectToken("motionSquareVideo1x1.video"))
+                    : ((string)ev.SelectToken("motionDetailSquare.video")
+                       ?? (string)ev.SelectToken("motionSquareVideo1x1.video"));
                 if (master != null)
                 {
                     matchedAlbum = (string)album.SelectToken("attributes.name");
@@ -374,21 +409,34 @@ namespace YTMusicWP.Services
 
         private static async Task RememberAsync(string videoId, string url)
         {
-            if (_cache.Count >= MaxCacheEntries) _cache.Clear(); // crude bound; lookups are cheap to redo
-            _cache[videoId] = url;
+            await _cacheLock.WaitAsync();
+            try
+            {
+                if (_cache == null) _cache = new Dictionary<string, string>();
+                if (_cache.Count >= MaxCacheEntries) _cache.Clear(); // crude bound; lookups are cheap to redo
+                _cache[videoId] = url;
+            }
+            finally { _cacheLock.Release(); }
             await SaveCacheAsync();
         }
 
         private static async Task SaveCacheAsync()
         {
+            string json = null;
             await _cacheLock.WaitAsync();
             try
             {
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(CacheFile, CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, JsonConvert.SerializeObject(_cache));
+                if (_cache != null) json = JsonConvert.SerializeObject(_cache);
             }
             catch { }
             finally { _cacheLock.Release(); }
+            if (string.IsNullOrEmpty(json)) return;
+            try
+            {
+                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(CacheFile, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch { }
         }
     }
 }

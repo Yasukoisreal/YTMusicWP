@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AudioPlayerTask", "AudioPla
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YTMusicWP.Tests", "YTMusicWP.Tests\YTMusicWP.Tests.csproj", "{A4E63C21-6D91-45E9-8BA7-789965B62092}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CanvasVideoComponent", "CanvasVideoComponent\CanvasVideoComponent.vcxproj", "{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -61,6 +63,16 @@ Global
 		{A4E63C21-6D91-45E9-8BA7-789965B62092}.Release|ARM.Build.0 = Release|Any CPU
 		{A4E63C21-6D91-45E9-8BA7-789965B62092}.Release|x86.ActiveCfg = Release|Any CPU
 		{A4E63C21-6D91-45E9-8BA7-789965B62092}.Release|x86.Build.0 = Release|Any CPU
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Debug|Any CPU.ActiveCfg = Debug|Win32
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Debug|ARM.ActiveCfg = Debug|ARM
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Debug|ARM.Build.0 = Debug|ARM
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Debug|x86.ActiveCfg = Debug|Win32
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Debug|x86.Build.0 = Debug|Win32
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Release|Any CPU.ActiveCfg = Release|Win32
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Release|ARM.ActiveCfg = Release|ARM
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Release|ARM.Build.0 = Release|ARM
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Release|x86.ActiveCfg = Release|Win32
+		{7E6C5F40-2D3B-4A1C-9B8E-1F2A3B4C5D6E}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

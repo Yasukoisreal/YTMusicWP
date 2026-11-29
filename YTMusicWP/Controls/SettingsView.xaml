@@ -33,7 +33,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="20,15,15,0">
+        <Grid Grid.Row="0" Margin="20,39,15,0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Uid="Settings_Title" Text="Settings" FontSize="26" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
                 <TextBlock x:Uid="Settings_Subtitle" Text="Customize your experience" FontSize="12" Foreground="#666" Margin="0,2,0,0"/>
@@ -483,6 +483,70 @@
                                 <TextBlock x:Name="LastFmButtonText" x:FieldModifier="internal" Text="Connect Last.fm" FontSize="14" FontFamily="{StaticResource MontserratSemiBold}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                         </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- ═══════ SPOTIFY CANVAS ═══════ -->
+                <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="16" Margin="0,0,0,16" Padding="18,16">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Background="#1DB954" CornerRadius="12" Width="28" Height="28" Margin="0,0,10,0">
+                                <TextBlock Text="&#xE189;" FontFamily="Segoe UI Symbol" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock x:Uid="Settings_SpotifyCanvasTitle" Text="Spotify Canvas" FontSize="16" FontFamily="{StaticResource MontserratSemiBold}" Foreground="White" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock x:Name="SpotifyCanvasStatusText" x:FieldModifier="internal" x:Uid="Settings_SpotifyNotConfigured" Text="Not configured" Foreground="#777" FontSize="12" Margin="0,0,0,12" TextWrapping="Wrap"/>
+
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Uid="Settings_SpotifyCanvasEnable" Text="Enable Spotify Canvas" Foreground="White" FontSize="15" FontFamily="{StaticResource MontserratSemiBold}"/>
+                                <TextBlock x:Uid="Settings_SpotifyCanvasEnableDesc" Text="Looping Canvas videos via direct device TLS" Foreground="#555" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="SpotifyCanvasToggle" x:FieldModifier="internal" Grid.Column="1" IsOn="True" OnContent="" OffContent="" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Rectangle Height="1" Fill="#252525" Margin="0,8,0,8"/>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Uid="Settings_SpotifyCanvasPriority" Text="Prefer Canvas first" Foreground="White" FontSize="15" FontFamily="{StaticResource MontserratSemiBold}"/>
+                                <TextBlock x:Uid="Settings_SpotifyCanvasPriorityDesc" Text="Try Spotify Canvas before Apple Music artwork" Foreground="#555" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="SpotifyCanvasPriorityToggle" x:FieldModifier="internal" Grid.Column="1" IsOn="True" OnContent="" OffContent="" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <TextBlock x:Uid="Settings_SpotifySpDcLabel" Text="Spotify sp_dc cookie" Foreground="#888" FontSize="11" FontFamily="{StaticResource MontserratBold}" Margin="0,0,0,6"/>
+                        <Border Background="{StaticResource SurfaceElevated2Brush}" CornerRadius="10" Margin="0,0,0,10">
+                            <TextBox x:Name="SpotifySpDcTextBox" x:FieldModifier="internal" x:Uid="Settings_SpotifySpDcInput" PlaceholderText="Paste sp_dc value from open.spotify.com..." Style="{StaticResource DarkTextBoxStyle}"/>
+                        </Border>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="SpotifySaveSpDcBtn" x:FieldModifier="internal" Grid.Column="0" Click="SpotifySaveSpDc_Click" Style="{StaticResource CategoryButtonStyle}" Height="42">
+                                <Border Background="#1DB954" CornerRadius="10">
+                                    <TextBlock x:Uid="Settings_SpotifySaveVerify" Text="Save &amp; Verify" FontSize="13" FontFamily="{StaticResource MontserratBold}" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+                            <Button Grid.Column="2" Click="SpotifyClearSpDc_Click" Style="{StaticResource CategoryButtonStyle}" Height="42" Padding="14,0">
+                                <Border Background="#2A1215" CornerRadius="10" Padding="14,0">
+                                    <TextBlock x:Uid="Settings_SpotifyClear" Text="Clear" FontSize="13" FontFamily="{StaticResource MontserratSemiBold}" Foreground="#FF6B6B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock x:Uid="Settings_SpotifyHint" Text="Note: WP8.1 WebView cannot pass Spotify's login TLS. Copy sp_dc from open.spotify.com on PC/another browser (use a spare Free account)." Foreground="#555" FontSize="11" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
