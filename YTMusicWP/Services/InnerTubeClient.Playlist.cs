@@ -76,26 +76,48 @@ namespace YTMusicWP
             }
         }
 
+        private static async Task<JObject> EditPlaylistAsync(string playlistId, JArray actions, string accessToken)
+        {
+            var target = Services.InnerTubeAuthRules.ResolvePlaylistEditTarget(playlistId, HasCookieAuth);
+            if (string.IsNullOrEmpty(target.PlaylistId)) return null;
+
+            var extra = new JObject
+            {
+                ["playlistId"] = target.PlaylistId,
+                ["actions"] = actions
+            };
+            var json = await AuthInnerTubePostAsync(
+                "browse/edit_playlist",
+                extra,
+                accessToken,
+                target.ClientName,
+                target.ClientVersion,
+                target.Domain).ConfigureAwait(false);
+
+            if (!IsEditSucceeded(json))
+            {
+                Debug.WriteLine("[Playlist] edit_playlist failed (" + target.ClientName + " / " + target.Domain + " / " + target.PlaylistId + "): "
+                    + (json != null ? (json["_error"] != null ? "HTTP " + json["_error"] + " " + json["_body"] : (json["status"]?.ToString() ?? "error")) : "null"));
+            }
+
+            return json;
+        }
+
         public static async Task<bool> RenameYouTubePlaylistAsync(string playlistId, string newTitle, string accessToken)
         {
             if (playlistId.StartsWith("LOCAL_")) return true;
-            if (playlistId.StartsWith("VL")) playlistId = playlistId.Substring(2);
 
             try
             {
-                var extra = new JObject
+                var actions = new JArray
                 {
-                    ["playlistId"] = playlistId,
-                    ["actions"] = new JArray
+                    new JObject
                     {
-                        new JObject
-                        {
-                            ["action"] = "ACTION_SET_PLAYLIST_NAME",
-                            ["playlistName"] = newTitle
-                        }
+                        ["action"] = "ACTION_SET_PLAYLIST_NAME",
+                        ["playlistName"] = newTitle
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                var json = await EditPlaylistAsync(playlistId, actions, accessToken).ConfigureAwait(false);
                 return IsEditSucceeded(json);
             }
             catch (Exception ex)
@@ -108,23 +130,18 @@ namespace YTMusicWP
         public static async Task<string> AddToYouTubePlaylistAsync(string playlistId, string videoId, string accessToken)
         {
             if (playlistId.StartsWith("LOCAL_")) return null;
-            if (playlistId.StartsWith("VL")) playlistId = playlistId.Substring(2);
 
             try
             {
-                var extra = new JObject
+                var actions = new JArray
                 {
-                    ["playlistId"] = playlistId,
-                    ["actions"] = new JArray
+                    new JObject
                     {
-                        new JObject
-                        {
-                            ["action"] = "ACTION_ADD_VIDEO",
-                            ["addedVideoId"] = videoId
-                        }
+                        ["action"] = "ACTION_ADD_VIDEO",
+                        ["addedVideoId"] = videoId
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                var json = await EditPlaylistAsync(playlistId, actions, accessToken).ConfigureAwait(false);
                 
                 // Extract the setVideoId returned by YouTube
                 if (IsEditSucceeded(json))
@@ -149,7 +166,6 @@ namespace YTMusicWP
         public static async Task<bool> RemoveFromYouTubePlaylistAsync(string playlistId, string videoId, string setVideoId, string accessToken)
         {
             if (playlistId.StartsWith("LOCAL_")) return true;
-            if (playlistId.StartsWith("VL")) playlistId = playlistId.Substring(2);
 
             try
             {
@@ -163,12 +179,7 @@ namespace YTMusicWP
                     actionObj["setVideoId"] = setVideoId;
                 }
 
-                var extra = new JObject
-                {
-                    ["playlistId"] = playlistId,
-                    ["actions"] = new JArray { actionObj }
-                };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                var json = await EditPlaylistAsync(playlistId, new JArray { actionObj }, accessToken).ConfigureAwait(false);
                 return IsEditSucceeded(json);
             }
             catch (Exception ex)
@@ -190,7 +201,6 @@ namespace YTMusicWP
         {
             if (string.IsNullOrEmpty(playlistId) || playlistId.StartsWith("LOCAL_") || string.IsNullOrEmpty(setVideoId))
                 return false;
-            if (playlistId.StartsWith("VL")) playlistId = playlistId.Substring(2);
 
             try
             {
@@ -204,12 +214,7 @@ namespace YTMusicWP
                     actionObj["movedSetVideoIdSuccessor"] = movedSetVideoIdSuccessor;
                 }
 
-                var extra = new JObject
-                {
-                    ["playlistId"] = playlistId,
-                    ["actions"] = new JArray { actionObj }
-                };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                var json = await EditPlaylistAsync(playlistId, new JArray { actionObj }, accessToken).ConfigureAwait(false);
                 return IsEditSucceeded(json);
             }
             catch (Exception ex)

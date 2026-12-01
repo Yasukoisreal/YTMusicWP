@@ -71,8 +71,12 @@
     <Compile Include="NewReleaseRulesTests.cs" />
     <Compile Include="CommentTextTokenizerTests.cs" />
     <Compile Include="LyricsMotionMathTests.cs" />
+    <Compile Include="InnerTubeAuthRulesTests.cs" />
     <Compile Include="SpotifyCanvasTests.cs" />
     <Compile Include="PlaybackTrackingHelperTests.cs" />
+    <Compile Include="..\YTMusicWP\Services\InnerTubeAuthRules.cs">
+      <Link>Sources\InnerTubeAuthRules.cs</Link>
+    </Compile>
     <Compile Include="..\YTMusicWP\Services\PlaybackTrackingHelper.cs">
       <Link>Sources\PlaybackTrackingHelper.cs</Link>
     </Compile>

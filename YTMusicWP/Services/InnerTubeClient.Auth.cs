@@ -54,9 +54,8 @@ namespace YTMusicWP
             catch { }
         }
 
-        private static string GenerateSAPISIDHash(string sapisid, string origin = "https://music.youtube.com")
+        private static string ComputeSapisidDigest(string sapisid, long timestamp, string origin)
         {
-            long timestamp = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
             string input = timestamp + " " + sapisid + " " + origin;
 
             // SHA1 hash
@@ -65,9 +64,32 @@ namespace YTMusicWP
             var buffer = Windows.Security.Cryptography.CryptographicBuffer.ConvertStringToBinary(
                 input, Windows.Security.Cryptography.BinaryStringEncoding.Utf8);
             var hashBuffer = provider.HashData(buffer);
-            string hash = Windows.Security.Cryptography.CryptographicBuffer.EncodeToHexString(hashBuffer).ToLowerInvariant();
+            return Windows.Security.Cryptography.CryptographicBuffer.EncodeToHexString(hashBuffer).ToLowerInvariant();
+        }
 
-            return "SAPISIDHASH " + timestamp + "_" + hash;
+        private static string GenerateSAPISIDHash(string sapisid, string origin = "https://music.youtube.com")
+        {
+            long timestamp = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+            return "SAPISIDHASH " + timestamp + "_" + ComputeSapisidDigest(sapisid, timestamp, origin);
+        }
+
+        private static string BuildCookieAuthorizationHeader(string cookieString, string fallbackSapisid, string origin)
+        {
+            var tokens = Services.InnerTubeAuthRules.ExtractSapisidTokens(cookieString, fallbackSapisid);
+            long timestamp = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+
+            var parts = new System.Collections.Generic.List<string>(3);
+            if (!string.IsNullOrEmpty(tokens.Sapisid))
+                parts.Add("SAPISIDHASH " + timestamp + "_" + ComputeSapisidDigest(tokens.Sapisid, timestamp, origin));
+            if (!string.IsNullOrEmpty(tokens.Sapisid1P))
+                parts.Add("SAPISID1PHASH " + timestamp + "_" + ComputeSapisidDigest(tokens.Sapisid1P, timestamp, origin));
+            if (!string.IsNullOrEmpty(tokens.Sapisid3P))
+                parts.Add("SAPISID3PHASH " + timestamp + "_" + ComputeSapisidDigest(tokens.Sapisid3P, timestamp, origin));
+
+            if (parts.Count == 0 && !string.IsNullOrEmpty(fallbackSapisid))
+                return "SAPISIDHASH " + timestamp + "_" + ComputeSapisidDigest(fallbackSapisid, timestamp, origin);
+
+            return string.Join(" ", parts);
         }
 
         /// <summary>
@@ -123,8 +145,8 @@ namespace YTMusicWP
                     AddIdentityHeaders(request);
 
                     // Cookie + SAPISIDHASH auth
-                    request.Headers.Add("Cookie", cookie);
-                    request.Headers.Add("Authorization", GenerateSAPISIDHash(sapisid));
+                    request.Headers.TryAddWithoutValidation("Cookie", cookie);
+                    request.Headers.TryAddWithoutValidation("Authorization", BuildCookieAuthorizationHeader(cookie, sapisid, "https://music.youtube.com"));
 
                     using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
                     {
@@ -169,7 +191,7 @@ namespace YTMusicWP
         /// Authenticated InnerTube POST request using Cookie SAPISIDHASH (preferred) or OAuth Bearer Token.
         /// Defaults to TVHTML5 client for OAuth fallback, or WEB_REMIX for Cookie auth.
         /// </summary>
-        public static async Task<JObject> AuthInnerTubePostAsync(string endpoint, JObject extraParams, string accessToken, string clientName = "TVHTML5", string clientVersion = "7.20250312.16.00")
+        public static async Task<JObject> AuthInnerTubePostAsync(string endpoint, JObject extraParams, string accessToken, string clientName = "TVHTML5", string clientVersion = "7.20250312.16.00", string domain = "music.youtube.com")
         {
             string visitorData = await GetVisitorDataAsync().ConfigureAwait(false);
             var clientObj = new JObject
@@ -179,7 +201,7 @@ namespace YTMusicWP
                 ["hl"] = CurrentLanguage,
                 ["gl"] = CurrentRegion
             };
-            if (clientName == "WEB_REMIX")
+            if (clientName == "WEB_REMIX" || clientName == "WEB")
             {
                 clientObj["osName"] = "Windows";
                 clientObj["osVersion"] = "10.0";
@@ -201,11 +223,10 @@ namespace YTMusicWP
             foreach (var prop in extraParams.Properties())
                 body[prop.Name] = prop.Value;
 
-            string domain = "music.youtube.com";
-            string apiKey = "AIzaSyDCU8hByM-4DrUqRUYnGn-3llEO78bcxq8";
-            if (clientName == "WEB_REMIX") apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
-            if (clientName == "ANDROID_MUSIC") apiKey = "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w";
-            string url = $"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false";
+            string targetDomain = string.IsNullOrEmpty(domain) ? "music.youtube.com" : domain;
+            string origin = "https://" + targetDomain;
+            string apiKey = Services.InnerTubeAuthRules.GetApiKeyForClient(clientName);
+            string url = $"https://{targetDomain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false";
             try
             {
                 using (var request = new HttpRequestMessage(HttpMethod.Post, url))
@@ -213,28 +234,29 @@ namespace YTMusicWP
                     string effectiveClientName = clientName;
                     string effectiveClientVersion = clientVersion;
 
-                    // Cookie auth is prioritized over OAuth Bearer when available (TVHTML5 OAuth is blocked on WEB_REMIX endpoints)
+                    // Cookie auth is prioritized over OAuth Bearer when available (TVHTML5 OAuth is blocked on WEB_REMIX endpoints).
+                    // Keep explicit WEB client requests intact (used for main YouTube actions such as Watch Later "WL").
                     string cookie = _cookieString;
                     string sapisid = _sapisid;
                     if (!string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid))
                     {
-                        if (clientName != "WEB_REMIX")
+                        if (clientName != "WEB_REMIX" && clientName != "WEB")
                         {
                             effectiveClientName = "WEB_REMIX";
-                            effectiveClientVersion = "1.20260304.03.00";
+                            effectiveClientVersion = Services.InnerTubeAuthRules.WebRemixClientVersion;
                             clientObj["clientName"] = effectiveClientName;
                             clientObj["clientVersion"] = effectiveClientVersion;
                             clientObj["osName"] = "Windows";
                             clientObj["osVersion"] = "10.0";
                             clientObj["platform"] = "DESKTOP";
 
-                            apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
-                            request.RequestUri = new Uri($"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false");
+                            apiKey = Services.InnerTubeAuthRules.GetApiKeyForClient(effectiveClientName);
+                            request.RequestUri = new Uri($"https://{targetDomain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false");
                         }
 
                         request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-                        request.Headers.Add("Cookie", cookie);
-                        request.Headers.Add("Authorization", GenerateSAPISIDHash(sapisid, "https://music.youtube.com"));
+                        request.Headers.TryAddWithoutValidation("Cookie", cookie);
+                        request.Headers.TryAddWithoutValidation("Authorization", BuildCookieAuthorizationHeader(cookie, sapisid, origin));
                         AddIdentityHeaders(request);
                     }
                     else
@@ -247,13 +269,17 @@ namespace YTMusicWP
                     }
 
                     // Required headers for standard API calls
-                    request.Headers.Add("X-Goog-Api-Format-Version", "1");
-                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    request.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
+                    request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
                     request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", GetClientNameHeader(effectiveClientName));
                     request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", effectiveClientVersion);
-                    request.Headers.Add("Origin", $"https://{domain}");
-                    request.Headers.TryAddWithoutValidation("x-origin", $"https://{domain}");
-                    request.Headers.Add("Referer", $"https://{domain}/");
+                    if (!string.IsNullOrEmpty(CurrentLanguage))
+                    {
+                        request.Headers.TryAddWithoutValidation("Accept-Language", CurrentLanguage);
+                    }
+                    request.Headers.TryAddWithoutValidation("Origin", origin);
+                    request.Headers.TryAddWithoutValidation("x-origin", origin);
+                    request.Headers.TryAddWithoutValidation("Referer", origin + "/");
 
                     using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
                     {

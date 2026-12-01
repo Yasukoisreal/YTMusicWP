@@ -1066,10 +1066,13 @@ namespace YTMusicWP
                 {
                     cookieParts.Add(cookie.Name + "=" + cookie.Value);
 
-                    if (cookie.Name == "SAPISID" || cookie.Name == "__Secure-3PAPISID")
+                    if (cookie.Name == "SAPISID")
                     {
-                        if (sapisid == null) // Prefer SAPISID over __Secure-3PAPISID
-                            sapisid = cookie.Value;
+                        sapisid = cookie.Value; // Always prefer SAPISID over __Secure-3PAPISID
+                    }
+                    else if (cookie.Name == "__Secure-3PAPISID" && sapisid == null)
+                    {
+                        sapisid = cookie.Value;
                     }
                 }
 

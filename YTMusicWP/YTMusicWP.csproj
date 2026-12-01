@@ -165,6 +165,7 @@
     <Compile Include="Services\InnerTubeClient.cs" />
 
     <Compile Include="Services\InnerTubeClient.Auth.cs" />
+    <Compile Include="Services\InnerTubeAuthRules.cs" />
     <Compile Include="Services\InnerTubeClient.Playlist.cs" />
     <Compile Include="Services\InnerTubeClient.Search.cs" />
     <Compile Include="Services\InnerTubeClient.Browse.cs" />
