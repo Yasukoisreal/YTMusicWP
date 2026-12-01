@@ -714,6 +714,7 @@ namespace YTMusicWP.Services.SpotifyCanvas
             StorageFile tmpFile = await tempFolder.CreateFileAsync(tmpFileName, CreationCollisionOption.ReplaceExisting);
             long totalBytes = 0;
             bool strippedAudio = false;
+            bool failedDownload = false;
             try
             {
                 using (var ras = await tmpFile.OpenAsync(FileAccessMode.ReadWrite))
@@ -725,14 +726,20 @@ namespace YTMusicWP.Services.SpotifyCanvas
                     if (resp.StatusCode < 200 || resp.StatusCode >= 300 || totalBytes < 1024)
                     {
                         LastStatus = "Canvas download failed (HTTP " + resp.StatusCode + ", bytes=" + totalBytes + ")";
-                        try { outStream.Dispose(); } catch { }
-                        try { await tmpFile.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
-                        return null;
+                        failedDownload = true;
                     }
+                    else
+                    {
+                        outStream.Flush();
+                        strippedAudio = Mp4KeyframeParser.StripAudioTracksInStream(outStream);
+                        outStream.Flush();
+                    }
+                }
 
-                    outStream.Flush();
-                    strippedAudio = Mp4KeyframeParser.StripAudioTracksInStream(outStream);
-                    outStream.Flush();
+                if (failedDownload)
+                {
+                    try { await tmpFile.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+                    return null;
                 }
 
                 await tmpFile.RenameAsync(fileName, NameCollisionOption.ReplaceExisting);

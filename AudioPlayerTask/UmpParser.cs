@@ -308,6 +308,7 @@ namespace AudioPlayerTask
                         if (ulen > (ulong)(data.Length - idx)) break;
                         int len = (int)ulen;
                         if (len > 0) return Encoding.UTF8.GetString(data, idx, len);
+                        break;
                     }
                     else if (!TrySkipProtobufField(data, wireType, ref idx))
                     {

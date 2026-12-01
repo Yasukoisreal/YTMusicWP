@@ -107,8 +107,10 @@ namespace YTMusicWP.Services
             var results = new List<YouTubeTrack>();
             if (_db == null) return results;
 
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return results;
                 var entities = await _db.Table<HistoryEntity>()
                     .OrderByDescending(x => x.LastPlayedAt)
                     .Take(limit)
@@ -123,6 +125,10 @@ namespace YTMusicWP.Services
             {
                 Debug.WriteLine("GetHistoryAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
             return results;
         }
 
@@ -131,8 +137,10 @@ namespace YTMusicWP.Services
             var results = new List<YouTubeTrack>();
             if (_db == null) return results;
 
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return results;
                 var entities = await _db.Table<HistoryEntity>()
                     .Where(x => x.PlayCount > 0)
                     .OrderByDescending(x => x.PlayCount)
@@ -148,27 +156,39 @@ namespace YTMusicWP.Services
             {
                 Debug.WriteLine("GetMostPlayedAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
             return results;
         }
 
         public static async Task ClearHistoryAsync()
         {
             if (_db == null) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 await _db.DeleteAllAsync<HistoryEntity>();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("ClearHistoryAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
         }
 
         public static async Task RemoveHistoryAsync(string videoId)
         {
             if (_db == null || string.IsNullOrEmpty(videoId)) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<HistoryEntity>().Where(x => x.VideoId == videoId).FirstOrDefaultAsync();
                 if (existing != null)
                 {
@@ -178,6 +198,10 @@ namespace YTMusicWP.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("RemoveHistoryAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 
@@ -196,6 +220,14 @@ namespace YTMusicWP.Services
                 {
                     var entity = FavoriteEntity.FromYouTubeTrack(track);
                     await _db.InsertAsync(entity);
+                }
+                else
+                {
+                    bool dirty = false;
+                    if (!string.IsNullOrEmpty(track.Title) && existing.Title != track.Title) { existing.Title = track.Title; dirty = true; }
+                    if (!string.IsNullOrEmpty(track.ChannelName) && existing.ChannelName != track.ChannelName) { existing.ChannelName = track.ChannelName; dirty = true; }
+                    if (!string.IsNullOrEmpty(track.ThumbnailUrl) && existing.ThumbnailUrl != track.ThumbnailUrl) { existing.ThumbnailUrl = track.ThumbnailUrl; dirty = true; }
+                    if (dirty) await _db.UpdateAsync(existing);
                 }
             }
             catch (Exception ex)
@@ -236,8 +268,10 @@ namespace YTMusicWP.Services
             var results = new List<YouTubeTrack>();
             if (_db == null) return results;
 
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return results;
                 var entities = await _db.Table<FavoriteEntity>()
                     .OrderByDescending(x => x.AddedAt)
                     .ToListAsync();
@@ -251,19 +285,29 @@ namespace YTMusicWP.Services
             {
                 Debug.WriteLine("GetFavoritesAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
             return results;
         }
 
         public static async Task ClearFavoritesAsync()
         {
             if (_db == null) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 await _db.DeleteAllAsync<FavoriteEntity>();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("ClearFavoritesAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
 
@@ -314,8 +358,10 @@ namespace YTMusicWP.Services
         {
             var map = new Dictionary<string, DownloadedEntity>(StringComparer.OrdinalIgnoreCase);
             if (_db == null) return map;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return map;
                 var list = await _db.Table<DownloadedEntity>().ToListAsync();
                 foreach (var item in list)
                 {
@@ -329,14 +375,20 @@ namespace YTMusicWP.Services
             {
                 Debug.WriteLine("GetDownloadedMapAsync Error: " + ex.Message);
             }
+            finally
+            {
+                _dbGate.Release();
+            }
             return map;
         }
 
         public static async Task RemoveDownloadedAsync(string fileName)
         {
             if (_db == null || string.IsNullOrEmpty(fileName)) return;
+            await _dbGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (_db == null) return;
                 var existing = await _db.Table<DownloadedEntity>().Where(x => x.FileName == fileName).FirstOrDefaultAsync();
                 if (existing != null)
                 {
@@ -346,6 +398,10 @@ namespace YTMusicWP.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("RemoveDownloadedAsync Error: " + ex.Message);
+            }
+            finally
+            {
+                _dbGate.Release();
             }
         }
     }

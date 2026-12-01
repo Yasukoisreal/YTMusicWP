@@ -525,7 +525,7 @@ namespace AudioPlayerTask
             _streamingTask = Task.Run(() => StreamingLoopAsync(token, gen), token);
         }
 
-        private async Task<int> FetchChunkAsync(int rn, CancellationToken ct)
+        private async Task<int> FetchChunkAsync(int rn, CancellationToken ct, int generation = -1)
         {
             if (string.IsNullOrEmpty(_serverAbrUrl))
             {
@@ -533,6 +533,7 @@ namespace AudioPlayerTask
                 Log(LastError);
                 return -1;
             }
+            if (generation >= 0 && generation != _loopGeneration) return -1;
 
             lock (_queueLock) { _chunkParsedSamples = 0; }
 
@@ -629,35 +630,41 @@ namespace AudioPlayerTask
                 req.Content = new HttpBufferContent(requestBody.AsBuffer());
                 req.Content.Headers.TryAppendWithoutValidation("Content-Type", "application/x-protobuf");
 
-                using (var resp = await _httpClient.SendRequestAsync(req, HttpCompletionOption.ResponseHeadersRead).AsTask(ct).ConfigureAwait(false))
+                using (var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    if (!resp.IsSuccessStatusCode)
-                    {
-                        LastError = "HTTP " + (int)resp.StatusCode + " " + resp.ReasonPhrase;
-                        Log("HTTP " + (int)resp.StatusCode + " on rn=" + rn);
-                        return -1;
-                    }
+                    reqCts.CancelAfter(15000);
+                    CancellationToken reqToken = reqCts.Token;
 
-                    try
+                    using (var resp = await _httpClient.SendRequestAsync(req, HttpCompletionOption.ResponseHeadersRead).AsTask(reqToken).ConfigureAwait(false))
                     {
-                        // Stream-read UMP parts directly from network response stream
-                        using (var winrtStream = await resp.Content.ReadAsInputStreamAsync().AsTask(ct).ConfigureAwait(false))
+                        if (!resp.IsSuccessStatusCode)
                         {
-                            var reader = new NativeBufferReader(winrtStream, 32 * 1024);
-                            await UmpParser.ProcessStreamAsync(reader.ReadAsync, OnUmpPartReceived, ct).ConfigureAwait(false);
+                            LastError = "HTTP " + (int)resp.StatusCode + " " + resp.ReasonPhrase;
+                            Log("HTTP " + (int)resp.StatusCode + " on rn=" + rn);
+                            return -1;
                         }
 
-                        // Flush any completed media segments that were missing a trailing MEDIA_END
-                        FlushPendingSegments();
-                    }
-                    catch
-                    {
-                        lock (_queueLock)
+                        try
                         {
-                            _pendingSegments.Clear();
-                            _pendingMediaHeaders.Clear();
+                            // Stream-read UMP parts directly from network response stream
+                            using (var winrtStream = await resp.Content.ReadAsInputStreamAsync().AsTask(reqToken).ConfigureAwait(false))
+                            {
+                                var reader = new NativeBufferReader(winrtStream, 32 * 1024);
+                                await UmpParser.ProcessStreamAsync(reader.ReadAsync, part => OnUmpPartReceived(part, generation), reqToken).ConfigureAwait(false);
+                            }
+
+                            // Flush any completed media segments that were missing a trailing MEDIA_END
+                            FlushPendingSegments(generation);
                         }
-                        throw;
+                        catch
+                        {
+                            lock (_queueLock)
+                            {
+                                _pendingSegments.Clear();
+                                _pendingMediaHeaders.Clear();
+                            }
+                            throw;
+                        }
                     }
                 }
             }
@@ -699,7 +706,7 @@ namespace AudioPlayerTask
         {
             Log("Starting Sabr streaming loop at rn=" + _requestNumber + ", pos=" + _currentPositionMs + "ms, memory " + MemoryReport());
 
-            while (!ct.IsCancellationRequested && !_isDisposed)
+            while (!ct.IsCancellationRequested && !_isDisposed && generation == _loopGeneration)
             {
                 try
                 {
@@ -743,7 +750,7 @@ namespace AudioPlayerTask
                     int currentRn = _requestNumber;
                     _requestNumber++;
 
-                    int newSamples = await FetchChunkAsync(currentRn, ct).ConfigureAwait(false);
+                    int newSamples = await FetchChunkAsync(currentRn, ct, generation).ConfigureAwait(false);
                     if (newSamples < 0)
                     {
                         // HTTP/network error: wait 2s and retry next request
@@ -844,9 +851,9 @@ namespace AudioPlayerTask
             }
         }
 
-        private void OnUmpPartReceived(UmpPart part)
+        private void OnUmpPartReceived(UmpPart part, int generation = -1)
         {
-            if (_isDisposed) return;
+            if (_isDisposed || (generation >= 0 && generation != _loopGeneration)) return;
 
             switch (part.Type)
             {
@@ -857,6 +864,7 @@ namespace AudioPlayerTask
                         int headerId = part.Data[0];
                         lock (_queueLock)
                         {
+                            if (_isDisposed || (generation >= 0 && generation != _loopGeneration)) return;
                             SegmentBuffer ms;
                             if (!_pendingSegments.TryGetValue(headerId, out ms))
                             {
@@ -875,8 +883,10 @@ namespace AudioPlayerTask
                         SegmentBuffer segMs = null;
                         ParsedMediaHeader segHeader = null;
                         int segLen = 0;
+                        bool staleGen = false;
                         lock (_queueLock)
                         {
+                            staleGen = (generation >= 0 && generation != _loopGeneration);
                             if (_pendingSegments.TryGetValue(headerId, out segMs))
                             {
                                 _pendingSegments.Remove(headerId);
@@ -884,7 +894,13 @@ namespace AudioPlayerTask
                             }
                             _pendingMediaHeaders.TryGetValue(headerId, out segHeader);
                             _pendingMediaHeaders.Remove(headerId);
+                            if (staleGen && segMs != null)
+                            {
+                                ReturnSegmentStream(segMs);
+                                segMs = null;
+                            }
                         }
+                        if (staleGen) break;
 
                         if (segMs != null)
                         {
@@ -1179,10 +1195,11 @@ namespace AudioPlayerTask
             catch { return "n/a"; }
         }
 
-        private void FlushPendingSegments()
+        private void FlushPendingSegments(int generation = -1)
         {
             lock (_queueLock)
             {
+                if (_isDisposed || (generation >= 0 && generation != _loopGeneration)) return;
                 var keys = new List<int>(_pendingSegments.Keys);
                 for (int i = 0; i < keys.Count; i++)
                 {

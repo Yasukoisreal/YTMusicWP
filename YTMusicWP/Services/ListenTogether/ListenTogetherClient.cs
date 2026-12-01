@@ -334,16 +334,18 @@ namespace YTMusicWP.Services.ListenTogether
                 try { oldCts.Cancel(); } catch { }
                 try { oldCts.Dispose(); } catch { }
             }
-            if (_webSocket != null)
+            var ws = _webSocket;
+            _webSocket = null;
+            if (ws != null)
             {
                 try
                 {
-                    _webSocket.MessageReceived -= OnWebSocketMessageReceived;
-                    _webSocket.Closed -= OnWebSocketClosed;
-                    _webSocket.Close(1000, "Closed");
+                    ws.MessageReceived -= OnWebSocketMessageReceived;
+                    ws.Closed -= OnWebSocketClosed;
+                    ws.Close(1000, "Closed");
                 }
                 catch { }
-                _webSocket = null;
+                try { ws.Dispose(); } catch { }
             }
         }
 

@@ -112,6 +112,9 @@
     <Compile Include="..\YTMusicWP\Services\AudioQualityFormatter.cs">
       <Link>AudioQualityFormatter.cs</Link>
     </Compile>
+    <Compile Include="..\YTMusicWP\Services\FormatSelector.cs">
+      <Link>FormatSelector.cs</Link>
+    </Compile>
   </ItemGroup>
   <PropertyGroup Condition=" '$(VisualStudioVersion)' == '' or '$(VisualStudioVersion)' &lt; '12.0' ">
     <VisualStudioVersion>12.0</VisualStudioVersion>

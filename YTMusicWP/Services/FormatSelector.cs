@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace YTMusicWP.Services
 {
-    public enum AudioQualityPreference
+    internal enum AudioQualityPreference
     {
         Auto = 0,
         Low = 1,      // 48kbps (itag 139) -> 140 -> 18
@@ -12,7 +12,7 @@ namespace YTMusicWP.Services
         High = 3      // 256kbps (itag 141) -> 140 -> 18 -> 139
     }
 
-    public class StreamFormatInfo
+    internal sealed class StreamFormatInfo
     {
         public int Itag { get; set; }
         public string Url { get; set; }
@@ -36,7 +36,7 @@ namespace YTMusicWP.Services
     /// Pure algorithmic selector for YouTube audio stream formats based on user preference,
     /// format priorities, and network stream safety.
     /// </summary>
-    public static class FormatSelector
+    internal static class FormatSelector
     {
         private static readonly int[] HighPriorityItags = { 141, 140, 18, 139 };
         private static readonly int[] MediumPriorityItags = { 140, 18, 141, 139 };

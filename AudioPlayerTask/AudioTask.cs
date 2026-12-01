@@ -1262,6 +1262,10 @@ namespace AudioPlayerTask
                 if (usePoToken)
                 {
                     tokenInfo = await FetchRemotePoTokenAsync(videoId, clientName);
+                    if (tokenInfo != null && !string.IsNullOrEmpty(tokenInfo.VisitorData))
+                    {
+                        visitorData = tokenInfo.VisitorData;
+                    }
                     if (tokenInfo != null && !string.IsNullOrEmpty(tokenInfo.PoToken))
                     {
                         poTokenField = ",\"serviceIntegrityDimensions\":{\"poToken\":\"" + tokenInfo.PoToken + "\"}";
@@ -1278,6 +1282,12 @@ namespace AudioPlayerTask
                     platformField = "\"platform\":\"MOBILE\",\"clientFormFactor\":0,";
                 }
                 string sdkVersionField = clientName == "ANDROID" ? "\"androidSdkVersion\":30," : "";
+                string playbackContextField = "";
+                if (clientName == "WEB_REMIX")
+                {
+                    int sigTs = (int)Math.Max(0, (DateTime.UtcNow.Date - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalDays);
+                    playbackContextField = ",\"playbackContext\":{\"contentPlaybackContext\":{\"signatureTimestamp\":" + sigTs + "}}";
+                }
 
                 string requestBody = "{" +
                     "\"contentCheckOk\":true," +
@@ -1295,7 +1305,7 @@ namespace AudioPlayerTask
                         "\"hl\":\"en\"," +
                         "\"gl\":\"US\"" +
                         vdField +
-                    "}}" + poTokenField + "," +
+                    "}}" + poTokenField + playbackContextField + "," +
                     "\"videoId\":\"" + videoId + "\"" +
                 "}";
 
@@ -1323,10 +1333,22 @@ namespace AudioPlayerTask
                     
                     if (!string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(auth))
                     {
+                        request.Headers.TryAppendWithoutValidation("X-Goog-Api-Format-Version", "1");
                         request.Headers.Add("Cookie", cookie);
                         request.Headers.Add("Authorization", auth);
                         request.Headers.Add("Origin", "https://music.youtube.com");
+                        request.Headers.TryAppendWithoutValidation("x-origin", "https://music.youtube.com");
                         request.Headers.Add("Referer", "https://music.youtube.com/");
+                        try
+                        {
+                            var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                            int authUser = SafeGetInt(ls, "GoogleAuthUser", 0);
+                            request.Headers.TryAppendWithoutValidation("X-Goog-AuthUser", authUser.ToString());
+                            string pageId = ls.ContainsKey("GooglePageId") ? ls["GooglePageId"]?.ToString() : null;
+                            if (!string.IsNullOrEmpty(pageId))
+                                request.Headers.TryAppendWithoutValidation("X-Goog-PageId", pageId);
+                        }
+                        catch { }
                     }
 
                     using (var reqCts = new CancellationTokenSource(5000))
@@ -1365,68 +1387,45 @@ namespace AudioPlayerTask
                         if (vd.ContainsKey("isLive") && vd.GetNamedBoolean("isLive")) _isCurrentTrackLive = true;
                     }
 
-                    int[] preferredItags = new[] { 18, 140, 141, 139 };
-
                     if (data.ContainsKey("streamingData"))
                     {
                         var streamingData = data.GetNamedObject("streamingData");
+                        var candidateFormats = new List<StreamFormatInfo>();
 
-                        // 1. Ưu tiên itag 18 từ formats (không bị bóp băng thông)
-                        if (streamingData.ContainsKey("formats"))
+                        string[] arrayKeys = new[] { "formats", "adaptiveFormats" };
+                        foreach (string arrayKey in arrayKeys)
                         {
-                            var formats = streamingData.GetNamedArray("formats");
-                            foreach (var fmtVal in formats)
+                            if (!streamingData.ContainsKey(arrayKey)) continue;
+                            var fmts = streamingData.GetNamedArray(arrayKey);
+                            foreach (var fmtVal in fmts)
                             {
-                                if (fmtVal.ValueType == Windows.Data.Json.JsonValueType.Object)
-                                {
-                                    var fmt = fmtVal.GetObject();
-                                    if (fmt.ContainsKey("itag"))
-                                    {
-                                        int itag = (int)fmt.GetNamedNumber("itag");
-                                        if (itag == 18 && fmt.ContainsKey("url"))
-                                        {
-                                            string u = fmt.GetNamedString("url");
-                                            if (IsLiveStreamUrl(u)) continue;
-                                            int br = ReadJsonInt(fmt, "bitrate");
-                                            int sr = ReadJsonInt(fmt, "audioSampleRate");
-                                            RecordResolvedQuality(videoId, AudioQualityFormatter.Format(itag, "video/mp4", br, sr, false));
-                                            _innerTubeDebug += " [" + clientName + ":i18:OK]";
-                                            return u;
-                                        }
-                                    }
-                                }
+                                if (fmtVal.ValueType != Windows.Data.Json.JsonValueType.Object) continue;
+                                var fmt = fmtVal.GetObject();
+                                if (!fmt.ContainsKey("itag") || !fmt.ContainsKey("url")) continue;
+                                int itag = (int)fmt.GetNamedNumber("itag");
+                                string u = fmt.GetNamedString("url");
+                                if (itag <= 0 || string.IsNullOrEmpty(u)) continue;
+                                int br = ReadJsonInt(fmt, "bitrate");
+                                int sr = ReadJsonInt(fmt, "audioSampleRate");
+                                string mime = fmt.ContainsKey("mimeType") ? fmt.GetNamedString("mimeType") : "audio/mp4";
+                                candidateFormats.Add(new StreamFormatInfo(itag, u, mime, br, sr));
                             }
                         }
 
-                        // 2. Fallback xuống adaptiveFormats (âm thanh chuyên dụng)
-                        if (streamingData.ContainsKey("adaptiveFormats"))
+                        var qualityPref = AudioQualityPreference.Auto;
+                        try
                         {
-                            var formats = streamingData.GetNamedArray("adaptiveFormats");
-                            foreach (int targetItag in preferredItags)
-                            {
-                                foreach (var fmtVal in formats)
-                                {
-                                    if (fmtVal.ValueType == Windows.Data.Json.JsonValueType.Object)
-                                    {
-                                        var fmt = fmtVal.GetObject();
-                                        if (fmt.ContainsKey("itag"))
-                                        {
-                                            int itag = (int)fmt.GetNamedNumber("itag");
-                                            if (itag == targetItag && fmt.ContainsKey("url"))
-                                            {
-                                                string u = fmt.GetNamedString("url");
-                                                if (IsLiveStreamUrl(u)) continue;
-                                                int br = ReadJsonInt(fmt, "bitrate");
-                                                int sr = ReadJsonInt(fmt, "audioSampleRate");
-                                                string mime = fmt.ContainsKey("mimeType") ? fmt.GetNamedString("mimeType") : "audio/mp4";
-                                                RecordResolvedQuality(videoId, AudioQualityFormatter.Format(itag, mime, br, sr, false));
-                                                _innerTubeDebug += " [" + clientName + (usePoToken ? "+po" : "") + ":i" + targetItag + ":OK]";
-                                                return u;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                            qualityPref = (AudioQualityPreference)SafeGetInt(ls, "AudioQualityPreference", (int)AudioQualityPreference.Auto);
+                        }
+                        catch { }
+
+                        var bestFormat = FormatSelector.SelectBestFormat(candidateFormats, qualityPref);
+                        if (bestFormat != null)
+                        {
+                            RecordResolvedQuality(videoId, FormatSelector.FormatAudioQualityLabel(bestFormat.Itag, bestFormat.MimeType, bestFormat.Bitrate, bestFormat.SampleRate, false));
+                            _innerTubeDebug += " [" + clientName + (usePoToken ? "+po" : "") + ":i" + bestFormat.Itag + ":OK]";
+                            return bestFormat.Url;
                         }
 
                         // 3. Fallback cho SABR stream: serverAbrStreamingUrl (Ưu tiên số 1 cho livestream thay cho LiveMediaStreamSource)
@@ -1757,6 +1756,7 @@ namespace AudioPlayerTask
 
                 LogLive("[Live Refresh URL] Đang lấy BaseURL mới cho " + vidId + "...");
                 _cachedVisitorData = null;
+                try { Windows.Storage.ApplicationData.Current.LocalSettings.Values.Remove("CachedVisitorData"); } catch { }
                 string freshUrl = await ResolveViaInnerTubeDirectAsync(vidId);
                 if (!string.IsNullOrEmpty(freshUrl) && IsLiveStreamUrl(freshUrl))
                 {
@@ -2620,6 +2620,7 @@ namespace AudioPlayerTask
             {
                 await Task.Delay(800);
                 _cachedVisitorData = null;
+                try { Windows.Storage.ApplicationData.Current.LocalSettings.Values.Remove("CachedVisitorData"); } catch { }
                 string freshUrl = await ResolveViaInnerTubeDirectAsync(vidId);
                 if (!string.IsNullOrEmpty(freshUrl))
                 {
@@ -3191,10 +3192,23 @@ namespace AudioPlayerTask
                 if (repeat == 2 && !isManualUserSkip) { ResetRetryState(); _currentLoadedVidId = ""; StartPlaybackAsync(); return; }
                 ResetRetryState();
 
-                // Calculate expected next index
+                preUrl = _preResolvedNextUrl;
+                preIdx = _preResolvedNextIndex;
+                preVid = _preResolvedNextVideoId;
+                ClearPreResolvedState();
+
+                // Calculate expected next index (reuse pre-resolved shuffle index if valid so Next plays immediately)
                 if (shuffle)
                 {
-                    targetIdx = _rand.Next(0, _trackList.Count);
+                    if (preIdx >= 0 && preIdx < _trackList.Count && !string.IsNullOrEmpty(preUrl) &&
+                        preIdx < _videoIdList.Count && preVid == _videoIdList[preIdx])
+                    {
+                        targetIdx = preIdx;
+                    }
+                    else
+                    {
+                        targetIdx = _rand.Next(0, _trackList.Count);
+                    }
                 }
                 else
                 {
@@ -3212,11 +3226,6 @@ namespace AudioPlayerTask
                         }
                     }
                 }
-
-                preUrl = _preResolvedNextUrl;
-                preIdx = _preResolvedNextIndex;
-                preVid = _preResolvedNextVideoId;
-                ClearPreResolvedState();
 
                 _currentTrackIndex = targetIdx;
 

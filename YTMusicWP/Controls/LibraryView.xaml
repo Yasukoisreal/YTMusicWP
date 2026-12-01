@@ -185,7 +185,7 @@
                                                 <Rectangle.Fill>
                                                     <ImageBrush Stretch="UniformToFill" AlignmentX="Center" AlignmentY="Center">
                                                         <ImageBrush.ImageSource>
-                                                            <BitmapImage UriSource="{Binding ThumbnailUrl, Converter={StaticResource SquareThumbConverter}}" DecodePixelWidth="120"/>
+                                                            <BitmapImage DecodePixelWidth="120" UriSource="{Binding ThumbnailUrl, Converter={StaticResource SquareThumbConverter}}"/>
                                                         </ImageBrush.ImageSource>
                                                     </ImageBrush>
                                                 </Rectangle.Fill>
@@ -240,7 +240,7 @@
                                 <Border.Background>
                                     <ImageBrush Stretch="UniformToFill">
                                         <ImageBrush.ImageSource>
-                                            <BitmapImage UriSource="{Binding ThumbnailUrl, Converter={StaticResource SquareThumbConverter}}" DecodePixelWidth="100"/>
+                                            <BitmapImage DecodePixelWidth="100" UriSource="{Binding ThumbnailUrl, Converter={StaticResource SquareThumbConverter}}"/>
                                         </ImageBrush.ImageSource>
                                     </ImageBrush>
                                 </Border.Background>

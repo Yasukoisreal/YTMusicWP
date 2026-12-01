@@ -58,6 +58,7 @@ namespace YTMusicWP
 
             StopAnimatedArtwork();
             var cts = new CancellationTokenSource();
+            CancellationToken ct = cts.Token;
             _artworkCts = cts;
             _artworkPendingId = track.VideoId;
             string url = null;
@@ -77,18 +78,18 @@ namespace YTMusicWP
 
                 if (canTryCanvas && SpotifyCanvasService.PreferCanvasFirst)
                 {
-                    url = await SpotifyCanvasService.GetLocalCanvasUriAsync(track, fallbackDurMs, cts.Token);
+                    url = await SpotifyCanvasService.GetLocalCanvasUriAsync(track, fallbackDurMs, ct);
                     if (url != null) fromCanvas = true;
                 }
 
-                if (url == null && canTryAppleMusic && !cts.IsCancellationRequested)
+                if (url == null && canTryAppleMusic && !ct.IsCancellationRequested)
                 {
-                    url = await AnimatedArtworkService.GetVideoUrlAsync(track, ArtworkTargetPixels(), _isAppleMusicStyle, cts.Token);
+                    url = await AnimatedArtworkService.GetVideoUrlAsync(track, ArtworkTargetPixels(), _isAppleMusicStyle, ct);
                 }
 
-                if (url == null && canTryCanvas && !SpotifyCanvasService.PreferCanvasFirst && !cts.IsCancellationRequested)
+                if (url == null && canTryCanvas && !SpotifyCanvasService.PreferCanvasFirst && !ct.IsCancellationRequested)
                 {
-                    url = await SpotifyCanvasService.GetLocalCanvasUriAsync(track, fallbackDurMs, cts.Token);
+                    url = await SpotifyCanvasService.GetLocalCanvasUriAsync(track, fallbackDurMs, ct);
                     if (url != null) fromCanvas = true;
                 }
             }
@@ -97,13 +98,17 @@ namespace YTMusicWP
                 url = null;
                 fromCanvas = false;
             }
-            if (_artworkCts == cts)
+            finally
             {
-                _artworkCts = null;
-                _artworkPendingId = null;
-                _artworkLookedUpId = track.VideoId;
+                if (_artworkCts == cts)
+                {
+                    _artworkCts = null;
+                    _artworkPendingId = null;
+                    _artworkLookedUpId = track.VideoId;
+                }
+                try { cts.Dispose(); } catch { }
             }
-            if (cts.IsCancellationRequested || url == null || currentTrack != track || !IsAnimatedArtworkWanted(track)) return;
+            if (ct.IsCancellationRequested || url == null || currentTrack != track || !IsAnimatedArtworkWanted(track)) return;
             _artworkIsSpotifyCanvas = fromCanvas;
             ShowArtworkVideo(track.VideoId, url);
         }

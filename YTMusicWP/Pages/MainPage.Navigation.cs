@@ -228,7 +228,7 @@ namespace YTMusicWP
             }
             if (StatsPanel != null && StatsPanel.Visibility == Visibility.Visible)
             {
-                Services.MotionHelper.HideNow(StatsPanel);
+                StatsPanel.Close();
             }
             Services.MotionHelper.HideNow(SettingsPanel);
             SuggestionPopup.Visibility = Visibility.Collapsed;
