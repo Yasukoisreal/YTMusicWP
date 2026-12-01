@@ -277,6 +277,7 @@ namespace YTMusicWP
             // dời các danh sách thu gọn (homeHistoryCarousel, quickGrid) xuống cuối cùng để tránh lỗi lặp 3-4 bài.
             ObservableCollection<YouTubeTrack> activeList = null;
             ObservableCollection<YouTubeTrack> homeSectionList;
+            bool isFromPlaylistView = false;
 
             if (customQueue != null && customQueue.Any())
             {
@@ -286,6 +287,7 @@ namespace YTMusicWP
             {
                 var playlistItems = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
                 activeList = playlistItems ?? new ObservableCollection<YouTubeTrack>((IEnumerable<YouTubeTrack>)PlaylistSongsList.ItemsSource);
+                isFromPlaylistView = true;
             }
             else if (ArtistProfileView != null && ArtistProfileView.Visibility == Visibility.Visible && ArtistSongsList != null && ArtistSongsList.ItemsSource != null && ContainsTrack(ArtistSongsList.ItemsSource as IEnumerable<YouTubeTrack>, track))
             {
@@ -295,6 +297,7 @@ namespace YTMusicWP
             else if (_currentViewingPlaylist != null && ContainsTrack(_currentViewingPlaylist.Tracks, track))
             {
                 activeList = _currentViewingPlaylist.Tracks;
+                isFromPlaylistView = true;
             }
             else if (ContainsTrack(searchResults, track))
             {
@@ -452,6 +455,8 @@ namespace YTMusicWP
             }
                 try { BackgroundMediaPlayer.SendMessageToBackground(message); } catch { }
 
+                _activeQueueSourcePlaylistId = isFromPlaylistView ? _currentViewingYtPlaylistId : null;
+                StartPlaybackTrackingSession(track, _activeQueueSourcePlaylistId, true);
                 OnTrackStartedAsHost(track);
                 UpdateQueueActiveState();
                 TriggerAutoplayIfNearingEndAsync(track);
@@ -1046,6 +1051,8 @@ namespace YTMusicWP
                 return;
             }
 
+            NotifyPlaybackTrackingProgress(pos.TotalSeconds, dur.TotalSeconds);
+
             try
             {
                 await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
@@ -1224,6 +1231,7 @@ namespace YTMusicWP
         private void MusicSlider_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
         {
             _isSliderManipulating = false;
+            if (!EnsureBackgroundPlayer()) return;
             try
             {
                 if (_appMediaPlayer.CurrentState != MediaPlayerState.Closed)
@@ -1692,7 +1700,11 @@ namespace YTMusicWP
                     {
                         try
                         {
-                            if (!isError && !string.IsNullOrEmpty(vid))
+                            if (isError)
+                            {
+                                StopPlaybackTrackingSession();
+                            }
+                            else if (!string.IsNullOrEmpty(vid))
                             {
                                 OnLastFmTrackStarted(title, artist);
                             }
@@ -1701,6 +1713,7 @@ namespace YTMusicWP
                             // replayed the cover entrance, reset the cover size and fetched the lyrics a second time.
                             if (!string.IsNullOrEmpty(vid) && currentTrack != null && currentTrack.VideoId == vid)
                             {
+                                if (!isError) StartPlaybackTrackingSession(currentTrack, _activeQueueSourcePlaylistId, false);
                                 UpdateQueueActiveState();
                                 return;
                             }
@@ -1804,6 +1817,7 @@ namespace YTMusicWP
                                 currentTrack = currentQueueTracks.FirstOrDefault(t => t.VideoId == vid)
                                     ?? new YouTubeTrack { VideoId = vid, Title = title, ChannelName = artist, ThumbnailUrl = thumb };
                                 if (CommentsSheetDialog != null) CommentsSheetDialog.NotifyTrackChanged(currentTrack);
+                                if (!isError) StartPlaybackTrackingSession(currentTrack, _activeQueueSourcePlaylistId, false);
                                 OnTrackStartedAsHost(currentTrack);
                                 UpdateAnimatedArtwork();
 
@@ -3137,8 +3151,288 @@ namespace YTMusicWP
             _lyricFsOpSb.Begin();
         }
 
+        // ==========================================
+        // YOUTUBE MUSIC PLAYBACK TRACKING (History / Recap)
+        // ==========================================
+        private readonly object _playbackTrackingStateLock = new object();
+        private CancellationTokenSource _playbackTrackingCts;
+        private int _playbackTrackingSessionId;
+        private Services.PlaybackTrackingInfo _activePlaybackTracking;
+        private string _playbackTrackingVideoId;
+        private string _playbackTrackingPlaylistId;
+        private string _playbackTrackingAccessToken;
+        private bool _playbackTrackingReady;
+        private bool _playbackTrackingUpdating;
+        private bool _playbackTrackingFullSent;
+        private List<double> _playbackTrackingCheckpoints;
+        private double _playbackTrackingNextCheckpoint;
+        private string _activeQueueSourcePlaylistId;
 
+        private void StopPlaybackTrackingSession()
+        {
+            CancellationTokenSource oldCts = null;
+            lock (_playbackTrackingStateLock)
+            {
+                _playbackTrackingSessionId++;
+                oldCts = _playbackTrackingCts;
+                _playbackTrackingCts = null;
+                _activePlaybackTracking = null;
+                _playbackTrackingVideoId = null;
+                _playbackTrackingPlaylistId = null;
+                _playbackTrackingAccessToken = null;
+                _playbackTrackingReady = false;
+                _playbackTrackingUpdating = false;
+                _playbackTrackingFullSent = false;
+                _playbackTrackingCheckpoints = null;
+                _playbackTrackingNextCheckpoint = 20.23;
+            }
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); } catch { }
+                try { oldCts.Dispose(); } catch { }
+            }
+        }
 
+        private void ResumePlaybackTrackingIfPlaying()
+        {
+            try
+            {
+                if (currentTrack == null || _appMediaPlayer == null) return;
+                var state = _appMediaPlayer.CurrentState;
+                if (state == MediaPlayerState.Playing || state == MediaPlayerState.Buffering)
+                {
+                    StartPlaybackTrackingSession(currentTrack, _activeQueueSourcePlaylistId, false);
+                }
+            }
+            catch { }
+        }
 
+        private void StartPlaybackTrackingSession(YouTubeTrack track, string sourcePlaylistId, bool forceRestart)
+        {
+            if (track == null ||
+                string.IsNullOrEmpty(track.VideoId) ||
+                track.VideoId.StartsWith("LOCAL:", StringComparison.Ordinal) ||
+                track.VideoId.StartsWith("CHANNEL:", StringComparison.Ordinal) ||
+                track.VideoId.StartsWith("PLAYLIST:", StringComparison.Ordinal))
+            {
+                StopPlaybackTrackingSession();
+                return;
+            }
+
+            CancellationTokenSource oldCts = null;
+            CancellationTokenSource newCts = null;
+            CancellationToken ct;
+            int sessionId;
+
+            lock (_playbackTrackingStateLock)
+            {
+                if (!forceRestart &&
+                    _playbackTrackingCts != null &&
+                    !_playbackTrackingFullSent &&
+                    string.Equals(_playbackTrackingVideoId, track.VideoId, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _playbackTrackingSessionId++;
+                sessionId = _playbackTrackingSessionId;
+                oldCts = _playbackTrackingCts;
+                newCts = new CancellationTokenSource();
+                ct = newCts.Token;
+
+                _playbackTrackingCts = newCts;
+                _activePlaybackTracking = null;
+                _playbackTrackingVideoId = track.VideoId;
+                _playbackTrackingPlaylistId = sourcePlaylistId;
+                _playbackTrackingAccessToken = null;
+                _playbackTrackingReady = false;
+                _playbackTrackingUpdating = false;
+                _playbackTrackingFullSent = false;
+                _playbackTrackingCheckpoints = null;
+                _playbackTrackingNextCheckpoint = 20.23;
+            }
+
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); } catch { }
+                try { oldCts.Dispose(); } catch { }
+            }
+
+            var ignored = RunPlaybackTrackingInitAsync(track.VideoId, sourcePlaylistId, sessionId, ct);
+        }
+
+        private async Task RunPlaybackTrackingInitAsync(string videoId, string playlistId, int sessionId, CancellationToken ct)
+        {
+            try
+            {
+                string token = null;
+                if (!InnerTubeClient.HasCookieAuth)
+                {
+                    token = await GetAccessTokenAsync().ConfigureAwait(false);
+                    if (string.IsNullOrEmpty(token)) return;
+                }
+                if (ct.IsCancellationRequested) return;
+
+                Services.PlaybackTrackingInfo info = InnerTubeClient.GetCachedPlaybackTracking(videoId);
+                if (info == null || !info.IsValid)
+                {
+                    info = await InnerTubeClient.FetchPlaybackTrackingAsync(videoId, token, playlistId, ct).ConfigureAwait(false);
+                }
+                if (ct.IsCancellationRequested || info == null || !info.IsValid) return;
+
+                string playbackUrl = Services.PlaybackTrackingHelper.BuildStatsUrl(info.PlaybackUrl, info.Cpn, null, playlistId, true);
+                bool playbackOk = await InnerTubeClient.SendPlaybackStatsAsync(playbackUrl, false, token, ct).ConfigureAwait(false);
+                if (!playbackOk || ct.IsCancellationRequested) return;
+
+                var checkpoints = new List<double> { 0.0, 5.54 };
+                string st0;
+                string et0;
+                if (Services.PlaybackTrackingHelper.TryBuildWatchtimeStAndEt(checkpoints, out st0, out et0))
+                {
+                    var p0 = new Dictionary<string, string> { { "st", st0 }, { "et", et0 } };
+                    string wtUrl0 = Services.PlaybackTrackingHelper.BuildStatsUrl(info.WatchtimeUrl, info.Cpn, p0, playlistId, true);
+                    await InnerTubeClient.SendPlaybackStatsAsync(wtUrl0, false, token, ct).ConfigureAwait(false);
+                }
+                if (ct.IsCancellationRequested) return;
+
+                await Task.Delay(5000, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) return;
+
+                if (!string.IsNullOrEmpty(info.AtrUrl))
+                {
+                    string atrUrl = Services.PlaybackTrackingHelper.BuildStatsUrl(info.AtrUrl, info.Cpn, null, playlistId, false);
+                    await InnerTubeClient.SendPlaybackStatsAsync(atrUrl, true, token, ct).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested) return;
+                }
+
+                await Task.Delay(500, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) return;
+
+                checkpoints.Add(12.35);
+                string st1;
+                string et1;
+                if (Services.PlaybackTrackingHelper.TryBuildWatchtimeStAndEt(checkpoints, out st1, out et1))
+                {
+                    var p1 = new Dictionary<string, string> { { "st", st1 }, { "et", et1 } };
+                    string wtUrl1 = Services.PlaybackTrackingHelper.BuildStatsUrl(info.WatchtimeUrl, info.Cpn, p1, playlistId, true);
+                    await InnerTubeClient.SendPlaybackStatsAsync(wtUrl1, false, token, ct).ConfigureAwait(false);
+                }
+                if (ct.IsCancellationRequested) return;
+
+                lock (_playbackTrackingStateLock)
+                {
+                    if (_playbackTrackingSessionId != sessionId) return;
+                    _activePlaybackTracking = info;
+                    _playbackTrackingAccessToken = token;
+                    _playbackTrackingCheckpoints = checkpoints;
+                    _playbackTrackingNextCheckpoint = 20.23;
+                    _playbackTrackingReady = true;
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        }
+
+        private void NotifyPlaybackTrackingProgress(double positionSeconds, double durationSeconds)
+        {
+            if (durationSeconds <= 0 || positionSeconds < 0) return;
+
+            Services.PlaybackTrackingInfo info = null;
+            string playlistId = null;
+            string token = null;
+            int sessionId = 0;
+            CancellationToken ct = CancellationToken.None;
+            string st = null;
+            string et = null;
+            List<double> nextCheckpoints = null;
+
+            lock (_playbackTrackingStateLock)
+            {
+                if (!_playbackTrackingReady ||
+                    _playbackTrackingUpdating ||
+                    _playbackTrackingFullSent ||
+                    _activePlaybackTracking == null ||
+                    _playbackTrackingCts == null)
+                {
+                    return;
+                }
+
+                ct = _playbackTrackingCts.Token;
+                if (ct.IsCancellationRequested) return;
+
+                bool isNearEnd = durationSeconds > 15.0 && positionSeconds >= durationSeconds - 2.5;
+                if (isNearEnd)
+                {
+                    string lenStr = Services.PlaybackTrackingHelper.ExtractLenParam(_activePlaybackTracking.WatchtimeUrl);
+                    if (string.IsNullOrEmpty(lenStr) || lenStr == "0")
+                    {
+                        lenStr = ((int)Math.Round(durationSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    st = lenStr;
+                    et = lenStr;
+                    _playbackTrackingFullSent = true;
+                    _playbackTrackingUpdating = true;
+                }
+                else if (positionSeconds >= _playbackTrackingNextCheckpoint)
+                {
+                    nextCheckpoints = _playbackTrackingCheckpoints != null
+                        ? new List<double>(_playbackTrackingCheckpoints)
+                        : new List<double> { 0.0, 5.54, 12.35 };
+                    nextCheckpoints.Add(positionSeconds);
+                    if (!Services.PlaybackTrackingHelper.TryBuildWatchtimeStAndEt(nextCheckpoints, out st, out et))
+                    {
+                        return;
+                    }
+                    _playbackTrackingNextCheckpoint = positionSeconds + 20.23;
+                    _playbackTrackingUpdating = true;
+                }
+                else
+                {
+                    return;
+                }
+
+                info = _activePlaybackTracking;
+                playlistId = _playbackTrackingPlaylistId;
+                token = _playbackTrackingAccessToken;
+                sessionId = _playbackTrackingSessionId;
+            }
+
+            var ignored = SendPlaybackWatchtimeUpdateAsync(info, playlistId, token, st, et, nextCheckpoints, sessionId, ct);
+        }
+
+        private async Task SendPlaybackWatchtimeUpdateAsync(
+            Services.PlaybackTrackingInfo info,
+            string playlistId,
+            string token,
+            string st,
+            string et,
+            List<double> updatedCheckpoints,
+            int sessionId,
+            CancellationToken ct)
+        {
+            bool succeeded = false;
+            try
+            {
+                var p = new Dictionary<string, string> { { "st", st }, { "et", et } };
+                string url = Services.PlaybackTrackingHelper.BuildStatsUrl(info.WatchtimeUrl, info.Cpn, p, playlistId, true);
+                succeeded = await InnerTubeClient.SendPlaybackStatsAsync(url, false, token, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+            finally
+            {
+                lock (_playbackTrackingStateLock)
+                {
+                    if (_playbackTrackingSessionId == sessionId)
+                    {
+                        _playbackTrackingUpdating = false;
+                        if (succeeded && updatedCheckpoints != null)
+                        {
+                            _playbackTrackingCheckpoints = updatedCheckpoints;
+                        }
+                    }
+                }
+            }
+        }
     }
 }

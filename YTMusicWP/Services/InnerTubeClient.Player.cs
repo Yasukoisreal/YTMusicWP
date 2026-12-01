@@ -96,7 +96,7 @@ namespace YTMusicWP
                 string body = "{}";
                 
                 var httpClient = GetWinrtClient();
-                var content = new Windows.Web.Http.HttpStringContent(body, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json");
+                using (var content = new Windows.Web.Http.HttpStringContent(body, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json"))
                 using (var resp = await httpClient.PostAsync(new Uri(serverUrl), content))
                     {
                         if (!resp.IsSuccessStatusCode) return null;
@@ -142,6 +142,10 @@ namespace YTMusicWP
         private static readonly object _captionsCacheLock = new object();
         private static string _cachedCaptionsVideoId;
         private static JToken _cachedCaptionsData;
+
+        // PlaybackTracking (videostatsPlaybackUrl / videostatsWatchtimeUrl / atrUrl) cache
+        private static readonly object _playbackTrackingLock = new object();
+        private static Services.PlaybackTrackingInfo _cachedPlaybackTracking;
 
         public class PlayerClientConfig
         {
@@ -328,13 +332,25 @@ namespace YTMusicWP
                         }
                     }
 
+                    string requestCpn = Services.PlaybackTrackingHelper.GenerateCpn();
                     var bodyObj = new JObject
                     {
                         ["contentCheckOk"] = true,
                         ["racyCheckOk"] = true,
                         ["context"] = new JObject { ["client"] = clientObj },
-                        ["videoId"] = videoId
+                        ["videoId"] = videoId,
+                        ["cpn"] = requestCpn
                     };
+                    if (client.ClientName == "WEB_REMIX")
+                    {
+                        bodyObj["playbackContext"] = new JObject
+                        {
+                            ["contentPlaybackContext"] = new JObject
+                            {
+                                ["signatureTimestamp"] = Services.PlaybackTrackingHelper.ComputeSignatureTimestamp(DateTime.UtcNow)
+                            }
+                        };
+                    }
                     if (!string.IsNullOrEmpty(currentPoToken))
                     {
                         bodyObj["serviceIntegrityDimensions"] = new JObject
@@ -345,7 +361,7 @@ namespace YTMusicWP
                     string requestBody = bodyObj.ToString(Formatting.None);
 
                     string playerHost = client.ClientName == "WEB_REMIX" ? "https://music.youtube.com" : "https://www.youtube.com";
-                    string playerUrl = playerHost + "/youtubei/v1/player?key=" + client.ApiKey + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,captions";
+                    string playerUrl = playerHost + "/youtubei/v1/player?key=" + client.ApiKey + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,captions,playbackTracking";
 
                     JObject data = null;
                     string cookie = _cookieString;
@@ -355,6 +371,7 @@ namespace YTMusicWP
                         using (var req = new HttpRequestMessage(HttpMethod.Post, playerUrl))
                         {
                             req.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
+                            req.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
                             req.Headers.TryAddWithoutValidation("User-Agent", client.UserAgent);
                             if (!string.IsNullOrEmpty(client.RequestClientNameHeader))
                                 req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", client.RequestClientNameHeader);
@@ -440,6 +457,10 @@ namespace YTMusicWP
                     }
 
                     string serverAbrUrl = data["streamingData"]?["serverAbrStreamingUrl"]?.ToString();
+                    if (client.RequireCookie && HasCookieAuth)
+                    {
+                        CachePlaybackTrackingFromPlayerResponse(videoId, requestCpn, data, serverAbrUrl);
+                    }
 
                     var candidateFormats = new List<Services.StreamFormatInfo>();
 
@@ -844,10 +865,10 @@ namespace YTMusicWP
                     !string.Equals(capUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
                     return lines;
 
-                // Request XML format (default)
+                // YouTube's default TimedText XML uses <text start="1.5" dur="3.2">...</text>.
+                // Matching SimpMusic: strip fmt=srv3 because srv3 emits <p>/<s> tags instead of <text>.
                 string url = captionUrl;
-                if (!url.Contains("fmt="))
-                    url += (url.Contains("?") ? "&" : "?") + "fmt=srv3";
+                url = url.Replace("?fmt=srv3&", "?").Replace("&fmt=srv3", "").Replace("?fmt=srv3", "");
 
                 string xml;
                 using (var resp = await _client.GetAsync(url))
@@ -863,47 +884,123 @@ namespace YTMusicWP
                     int textStart = xml.IndexOf("<text ", pos);
                     if (textStart < 0) break;
 
-                    // Get start attribute
-                    int startAttr = xml.IndexOf("start=\"", textStart);
-                    if (startAttr < 0) break;
-                    int startValBegin = startAttr + 7;
-                    int startValEnd = xml.IndexOf("\"", startValBegin);
-                    if (startValEnd < 0) break;
-                    string startStr = xml.Substring(startValBegin, startValEnd - startValBegin);
+                    int contentStart = xml.IndexOf(">", textStart);
+                    if (contentStart < 0) break;
+                    contentStart++;
 
-                    // Get content
-                    int contentStart = xml.IndexOf(">", textStart) + 1;
                     int contentEnd = xml.IndexOf("</text>", contentStart);
                     if (contentEnd < 0) break;
 
-                    string content = xml.Substring(contentStart, contentEnd - contentStart);
-                    // Decode HTML entities
-                    content = content.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">")
-                                     .Replace("&quot;", "\"").Replace("&#39;", "'").Replace("\n", " ");
-
-                    double startSeconds;
-                    if (double.TryParse(startStr, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out startSeconds))
+                    // Get start attribute within the <text ...> opening tag
+                    int startAttr = xml.IndexOf("start=\"", textStart);
+                    if (startAttr >= 0 && startAttr < contentStart)
                     {
-                        int ms = (int)(startSeconds * 1000);
-
-                        string trimmed = content.Trim();
-                        if (!string.IsNullOrWhiteSpace(trimmed))
+                        int startValBegin = startAttr + 7;
+                        int startValEnd = xml.IndexOf("\"", startValBegin);
+                        if (startValEnd > startValBegin && startValEnd < contentStart)
                         {
-                            lines.Add(new LyricLine
+                            string startStr = xml.Substring(startValBegin, startValEnd - startValBegin);
+                            string content = DecodeCaptionEntities(xml.Substring(contentStart, contentEnd - contentStart));
+
+                            double startSeconds;
+                            if (double.TryParse(startStr, System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out startSeconds))
                             {
-                                Time = TimeSpan.FromMilliseconds(ms),
-                                Text = trimmed,
-                                FontSize = 22
-                            });
+                                string trimmed = content.Trim();
+                                if (!string.IsNullOrWhiteSpace(trimmed))
+                                {
+                                    lines.Add(new LyricLine
+                                    {
+                                        Time = TimeSpan.FromMilliseconds((int)(startSeconds * 1000)),
+                                        Text = trimmed,
+                                        FontSize = 22
+                                    });
+                                }
+                            }
                         }
                     }
 
                     pos = contentEnd + 7;
                 }
+
+                // Fallback: TimedText v3 (<p t="ms" d="ms"><s>...</s></p>) if server still returns srv3
+                if (lines.Count == 0 && xml.IndexOf("<p ", StringComparison.Ordinal) >= 0)
+                {
+                    int pPos = 0;
+                    while (pPos < xml.Length)
+                    {
+                        int pStart = xml.IndexOf("<p ", pPos);
+                        if (pStart < 0) break;
+
+                        int pContentStart = xml.IndexOf(">", pStart);
+                        if (pContentStart < 0) break;
+                        pContentStart++;
+
+                        int pContentEnd = xml.IndexOf("</p>", pContentStart);
+                        if (pContentEnd < 0) break;
+
+                        int tAttr = xml.IndexOf("t=\"", pStart);
+                        if (tAttr >= 0 && tAttr < pContentStart)
+                        {
+                            int tBegin = tAttr + 3;
+                            int tEnd = xml.IndexOf("\"", tBegin);
+                            if (tEnd > tBegin && tEnd < pContentStart)
+                            {
+                                double startMs;
+                                string tStr = xml.Substring(tBegin, tEnd - tBegin);
+                                if (double.TryParse(tStr, System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture, out startMs))
+                                {
+                                    string rawInner = xml.Substring(pContentStart, pContentEnd - pContentStart);
+                                    string stripped = StripSimpleXmlTags(rawInner);
+                                    string trimmed = DecodeCaptionEntities(stripped).Trim();
+                                    if (!string.IsNullOrWhiteSpace(trimmed))
+                                    {
+                                        lines.Add(new LyricLine
+                                        {
+                                            Time = TimeSpan.FromMilliseconds(startMs),
+                                            Text = trimmed,
+                                            FontSize = 22
+                                        });
+                                    }
+                                }
+                            }
+                        }
+
+                        pPos = pContentEnd + 4;
+                    }
+                }
             }
             catch { }
             return lines;
+        }
+
+        private static string DecodeCaptionEntities(string content)
+        {
+            if (string.IsNullOrEmpty(content)) return "";
+            return content.Replace("&amp;", "&")
+                          .Replace("&lt;", "<")
+                          .Replace("&gt;", ">")
+                          .Replace("&quot;", "\"")
+                          .Replace("&#39;", "'")
+                          .Replace("&apos;", "'")
+                          .Replace("\r", "")
+                          .Replace("\n", " ");
+        }
+
+        private static string StripSimpleXmlTags(string raw)
+        {
+            if (string.IsNullOrEmpty(raw) || raw.IndexOf('<') < 0) return raw;
+            var sb = new StringBuilder(raw.Length);
+            bool inTag = false;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = raw[i];
+                if (ch == '<') { inTag = true; continue; }
+                if (ch == '>') { inTag = false; continue; }
+                if (!inTag) sb.Append(ch);
+            }
+            return sb.ToString();
         }
         /// <summary>
         /// Get video metadata (title, author, thumbnail) via InnerTube player.
@@ -1504,6 +1601,234 @@ namespace YTMusicWP
             catch { }
 
             return null;
+        }
+
+        private static void CachePlaybackTrackingFromPlayerResponse(string videoId, string cpn, JObject data, string serverAbrUrl)
+        {
+            if (string.IsNullOrEmpty(videoId) || data == null) return;
+            try
+            {
+                var tracking = data["playbackTracking"];
+                if (tracking == null) return;
+
+                string fexp = Services.PlaybackTrackingHelper.ExtractFexp(serverAbrUrl);
+                string playbackRaw = tracking["videostatsPlaybackUrl"]?["baseUrl"]?.ToString();
+                string watchtimeRaw = tracking["videostatsWatchtimeUrl"]?["baseUrl"]?.ToString();
+                string atrRaw = tracking["atrUrl"]?["baseUrl"]?.ToString();
+
+                var info = new Services.PlaybackTrackingInfo
+                {
+                    VideoId = videoId,
+                    PlaybackUrl = Services.PlaybackTrackingHelper.NormalizeStatsUrl(playbackRaw, fexp),
+                    WatchtimeUrl = Services.PlaybackTrackingHelper.NormalizeStatsUrl(watchtimeRaw, fexp),
+                    AtrUrl = Services.PlaybackTrackingHelper.NormalizeStatsUrl(atrRaw, fexp),
+                    Cpn = string.IsNullOrEmpty(cpn) ? Services.PlaybackTrackingHelper.GenerateCpn() : cpn
+                };
+
+                if (!info.IsValid) return;
+
+                lock (_playbackTrackingLock)
+                {
+                    _cachedPlaybackTracking = info;
+                }
+            }
+            catch { }
+        }
+
+        public static Services.PlaybackTrackingInfo GetCachedPlaybackTracking(string videoId)
+        {
+            if (string.IsNullOrEmpty(videoId)) return null;
+            lock (_playbackTrackingLock)
+            {
+                if (_cachedPlaybackTracking != null && string.Equals(_cachedPlaybackTracking.VideoId, videoId, StringComparison.Ordinal))
+                {
+                    return _cachedPlaybackTracking;
+                }
+                return null;
+            }
+        }
+
+        public static void ClearCachedPlaybackTracking()
+        {
+            lock (_playbackTrackingLock)
+            {
+                _cachedPlaybackTracking = null;
+            }
+        }
+
+        /// <summary>
+        /// Fetch authenticated WEB_REMIX playbackTracking URLs (videostatsPlaybackUrl, videostatsWatchtimeUrl, atrUrl)
+        /// for a videoId when the stream URL was resolved via an unauthenticated/mobile client.
+        /// </summary>
+        public static async Task<Services.PlaybackTrackingInfo> FetchPlaybackTrackingAsync(
+            string videoId,
+            string accessToken = null,
+            string playlistId = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (string.IsNullOrEmpty(videoId) || videoId.StartsWith("LOCAL:") || videoId.StartsWith("CHANNEL:") || videoId.StartsWith("PLAYLIST:"))
+                return null;
+
+            string cookie = _cookieString;
+            string sapisid = _sapisid;
+            bool useCookie = !string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid);
+            if (!useCookie && string.IsNullOrEmpty(accessToken))
+                return null;
+
+            try
+            {
+                string visitorData = await GetVisitorDataAsync().ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested) return null;
+
+                string cpn = Services.PlaybackTrackingHelper.GenerateCpn();
+                var clientObj = new JObject
+                {
+                    ["clientName"] = "WEB_REMIX",
+                    ["clientVersion"] = "1.20260304.03.00",
+                    ["hl"] = CurrentLanguage,
+                    ["gl"] = CurrentRegion,
+                    ["osName"] = "Windows",
+                    ["osVersion"] = "10.0",
+                    ["platform"] = "DESKTOP"
+                };
+                if (!string.IsNullOrEmpty(visitorData))
+                {
+                    clientObj["visitorData"] = visitorData;
+                }
+
+                var bodyObj = new JObject
+                {
+                    ["contentCheckOk"] = true,
+                    ["racyCheckOk"] = true,
+                    ["context"] = new JObject { ["client"] = clientObj },
+                    ["videoId"] = videoId,
+                    ["cpn"] = cpn,
+                    ["playbackContext"] = new JObject
+                    {
+                        ["contentPlaybackContext"] = new JObject
+                        {
+                            ["signatureTimestamp"] = Services.PlaybackTrackingHelper.ComputeSignatureTimestamp(DateTime.UtcNow)
+                        }
+                    }
+                };
+                string cleanListId = Services.PlaybackTrackingHelper.ExtractTrackablePlaylistId(playlistId);
+                if (!string.IsNullOrEmpty(cleanListId))
+                {
+                    bodyObj["playlistId"] = cleanListId;
+                }
+
+                string url = "https://music.youtube.com/youtubei/v1/player?key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30&prettyPrint=false&fields=playbackTracking,streamingData.serverAbrStreamingUrl";
+                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    req.Content = new StringContent(bodyObj.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                    req.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
+                    req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "67");
+                    req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", "1.20260304.03.00");
+                    req.Headers.TryAddWithoutValidation("Origin", "https://music.youtube.com");
+                    req.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
+                    req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+
+                    if (useCookie)
+                    {
+                        req.Headers.TryAddWithoutValidation("Cookie", cookie);
+                        req.Headers.TryAddWithoutValidation("Authorization", GenerateSAPISIDHash(sapisid, "https://music.youtube.com"));
+                        AddIdentityHeaders(req);
+                    }
+                    else
+                    {
+                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
+                    }
+
+                    using (var resp = await _authClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                    {
+                        if (!resp.IsSuccessStatusCode) return null;
+                        using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var sr = new StreamReader(netStream))
+                        using (var jr = new JsonTextReader(sr))
+                        {
+                            var data = JObject.Load(jr);
+                            string serverAbrUrl = data["streamingData"]?["serverAbrStreamingUrl"]?.ToString();
+                            CachePlaybackTrackingFromPlayerResponse(videoId, cpn, data, serverAbrUrl);
+                            return GetCachedPlaybackTracking(videoId);
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Send a playback/watchtime/atr ping to YouTube Music stats endpoint (returns true on 2xx such as 204).
+        /// </summary>
+        public static async Task<bool> SendPlaybackStatsAsync(
+            string url,
+            bool usePost = false,
+            string accessToken = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+
+            string cookie = _cookieString;
+            string sapisid = _sapisid;
+            bool useCookie = !string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid);
+            if (!useCookie && string.IsNullOrEmpty(accessToken))
+                return false;
+
+            try
+            {
+                DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                string unixMs = ((long)(DateTime.UtcNow - epoch).TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+                using (var req = new HttpRequestMessage(usePost ? HttpMethod.Post : HttpMethod.Get, url))
+                {
+                    if (usePost)
+                    {
+                        req.Content = new StringContent(string.Empty, Encoding.UTF8, "application/x-www-form-urlencoded");
+                    }
+
+                    req.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
+                    req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "67");
+                    req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", "1.20260304.03.00");
+                    req.Headers.TryAddWithoutValidation("X-Goog-Event-Time", unixMs);
+                    req.Headers.TryAddWithoutValidation("X-Goog-Request-Time", unixMs);
+                    req.Headers.TryAddWithoutValidation("Origin", "https://music.youtube.com");
+                    req.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
+                    req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+
+                    if (useCookie)
+                    {
+                        req.Headers.TryAddWithoutValidation("Cookie", cookie);
+                        req.Headers.TryAddWithoutValidation("Authorization", GenerateSAPISIDHash(sapisid, "https://music.youtube.com"));
+                        AddIdentityHeaders(req);
+                    }
+                    else
+                    {
+                        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
+                    }
+
+                    using (var resp = await _authClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                    {
+                        return resp.IsSuccessStatusCode;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 

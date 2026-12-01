@@ -1345,4 +1345,16 @@ Swipe up for the next one.</value>
   <data name="Toast_HostControlsPlayback" xml:space="preserve">
     <value>Host controls playback</value>
   </data>
+  <data name="Menu_MoveUp.Text" xml:space="preserve">
+    <value>Move Up</value>
+  </data>
+  <data name="Menu_MoveDown.Text" xml:space="preserve">
+    <value>Move Down</value>
+  </data>
+  <data name="Toast_TrackMoved" xml:space="preserve">
+    <value>Updated playlist order</value>
+  </data>
+  <data name="Toast_FailedMoveTrack" xml:space="preserve">
+    <value>Failed to reorder track</value>
+  </data>
 </root>

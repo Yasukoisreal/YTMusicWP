@@ -320,7 +320,7 @@ namespace YTMusicWP
             var client = new JObject
             {
                 ["clientName"] = "WEB",
-                ["clientVersion"] = "2.20241016.00.00",
+                ["clientVersion"] = "2.20250312.04.00",
                 ["hl"] = CurrentLanguage,
                 ["gl"] = CurrentRegion
             };

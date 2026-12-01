@@ -1609,7 +1609,7 @@ namespace YTMusicWP
                     }
                     else
                     {
-                        data = await AuthInnerTubePostAsync("browse", extraParams, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
+                        data = await AuthInnerTubePostAsync("browse", extraParams, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
                     }
                 }
                 else
@@ -1705,7 +1705,7 @@ namespace YTMusicWP
                     }
                     else
                     {
-                        data = await AuthInnerTubePostAsync("browse", extraParams, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
+                        data = await AuthInnerTubePostAsync("browse", extraParams, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
                     }
                 }
                 else

@@ -109,12 +109,16 @@ namespace YTMusicWP
                     request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
 
                     // Headers matching SimpMusic's WEB_REMIX approach
+                    request.Headers.Add("X-Goog-Api-Format-Version", "1");
                     request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", GetClientNameHeader(clientName));
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", clientVersion);
                     if (!string.IsNullOrEmpty(CurrentLanguage))
                     {
                         request.Headers.Add("Accept-Language", CurrentLanguage);
                     }
                     request.Headers.Add("Origin", "https://music.youtube.com");
+                    request.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
                     request.Headers.Add("Referer", "https://music.youtube.com/");
                     AddIdentityHeaders(request);
 
@@ -148,11 +152,24 @@ namespace YTMusicWP
             }
         }
 
+        private static string GetClientNameHeader(string clientName)
+        {
+            switch (clientName)
+            {
+                case "WEB_REMIX": return "67";
+                case "WEB": return "1";
+                case "TVHTML5": return "7";
+                case "ANDROID": return "3";
+                case "ANDROID_MUSIC": return "21";
+                default: return "67";
+            }
+        }
+
         /// <summary>
-        /// Authenticated InnerTube POST request using OAuth Bearer Token.
-        /// Defaults to TVHTML5 client but can be overridden.
+        /// Authenticated InnerTube POST request using Cookie SAPISIDHASH (preferred) or OAuth Bearer Token.
+        /// Defaults to TVHTML5 client for OAuth fallback, or WEB_REMIX for Cookie auth.
         /// </summary>
-        public static async Task<JObject> AuthInnerTubePostAsync(string endpoint, JObject extraParams, string accessToken, string clientName = "TVHTML5", string clientVersion = "7.20241016.00.00")
+        public static async Task<JObject> AuthInnerTubePostAsync(string endpoint, JObject extraParams, string accessToken, string clientName = "TVHTML5", string clientVersion = "7.20250312.16.00")
         {
             string visitorData = await GetVisitorDataAsync().ConfigureAwait(false);
             var clientObj = new JObject
@@ -193,44 +210,50 @@ namespace YTMusicWP
             {
                 using (var request = new HttpRequestMessage(HttpMethod.Post, url))
                 {
-                    request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+                    string effectiveClientName = clientName;
+                    string effectiveClientVersion = clientVersion;
 
-                    // Required headers for standard API calls
-                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                    request.Headers.Add("Origin", $"https://{domain}");
-                    request.Headers.Add("Referer", $"https://{domain}/");
-
-                    // OAuth2 token or Cookie fallback
+                    // Cookie auth is prioritized over OAuth Bearer when available (TVHTML5 OAuth is blocked on WEB_REMIX endpoints)
                     string cookie = _cookieString;
                     string sapisid = _sapisid;
-                    if (!string.IsNullOrEmpty(accessToken))
+                    if (!string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid))
                     {
-                        request.Headers.Add("Authorization", "Bearer " + accessToken);
-                    }
-                    else if (!string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(sapisid))
-                    {
-                        // TVHTML5 does not accept Cookie SAPISIDHASH auth, so we must force WEB_REMIX
                         if (clientName != "WEB_REMIX")
                         {
-                            clientObj["clientName"] = "WEB_REMIX";
-                            clientObj["clientVersion"] = "1.20231214.00.00";
+                            effectiveClientName = "WEB_REMIX";
+                            effectiveClientVersion = "1.20260304.03.00";
+                            clientObj["clientName"] = effectiveClientName;
+                            clientObj["clientVersion"] = effectiveClientVersion;
                             clientObj["osName"] = "Windows";
                             clientObj["osVersion"] = "10.0";
                             clientObj["platform"] = "DESKTOP";
 
-                            // Rebuild Content with updated client context
-                            if (request.Content != null) request.Content.Dispose();
-                            request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-
-                            // Update URL API key for WEB_REMIX
                             apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
                             request.RequestUri = new Uri($"https://{domain}/youtubei/v1/{endpoint}?key={apiKey}&prettyPrint=false");
                         }
 
+                        request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
                         request.Headers.Add("Cookie", cookie);
                         request.Headers.Add("Authorization", GenerateSAPISIDHash(sapisid, "https://music.youtube.com"));
                         AddIdentityHeaders(request);
                     }
+                    else
+                    {
+                        request.Content = new StringContent(body.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+                        if (!string.IsNullOrEmpty(accessToken))
+                        {
+                            request.Headers.Add("Authorization", "Bearer " + accessToken);
+                        }
+                    }
+
+                    // Required headers for standard API calls
+                    request.Headers.Add("X-Goog-Api-Format-Version", "1");
+                    request.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", GetClientNameHeader(effectiveClientName));
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", effectiveClientVersion);
+                    request.Headers.Add("Origin", $"https://{domain}");
+                    request.Headers.TryAddWithoutValidation("x-origin", $"https://{domain}");
+                    request.Headers.Add("Referer", $"https://{domain}/");
 
                     using (var response = await _authClient.SendAsync(request).ConfigureAwait(false))
                     {

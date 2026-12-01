@@ -1135,4 +1135,16 @@ Controlla la connessione e riprova.</value>
   <data name="Toast_HostControlsPlayback" xml:space="preserve">
     <value>L'host controlla la riproduzione</value>
   </data>
+  <data name="Menu_MoveUp.Text" xml:space="preserve">
+    <value>Sposta su</value>
+  </data>
+  <data name="Menu_MoveDown.Text" xml:space="preserve">
+    <value>Sposta giù</value>
+  </data>
+  <data name="Toast_TrackMoved" xml:space="preserve">
+    <value>Ordine playlist aggiornato</value>
+  </data>
+  <data name="Toast_FailedMoveTrack" xml:space="preserve">
+    <value>Impossibile riordinare il brano</value>
+  </data>
 </root>

@@ -329,6 +329,13 @@ namespace YTMusicWP
                 var tempFiles = await tempFolder.GetFilesAsync();
                 foreach (var file in tempFiles)
                 {
+                    string tName = file.Name;
+                    // Preserve cached temp_canvas_*.mp4 clips across sessions; delete only partial .tmp and non-canvas temp files
+                    if (tName.StartsWith("temp_canvas_", StringComparison.OrdinalIgnoreCase) &&
+                        tName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
                     try { await file.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
                 }
             }
@@ -598,6 +605,7 @@ namespace YTMusicWP
             {
                 if (_shortsIsOpen) ReleaseSampleVideoForSuspend();
                 StopAnimatedArtwork();
+                StopPlaybackTrackingSession();
                 Services.MemoryHelper.TrimMemory();
                 Services.MemoryHelper.Mark("Suspended");
             }
@@ -648,6 +656,7 @@ namespace YTMusicWP
 
                     await FlushPendingHistoryAsync();
                     ScrobblePendingLastFm();
+                    ResumePlaybackTrackingIfPlaying();
                 }
                 catch { }
             });

@@ -40,11 +40,14 @@ namespace YTMusicWP
 
                 if (!string.IsNullOrEmpty(vId) && !tracks.Any(t => t.VideoId == vId))
                 {
+                    string cardChannel = !string.IsNullOrEmpty(result.Card.ArtistName)
+                        ? result.Card.ArtistName
+                        : (result.Card.ItemType == "artist" ? result.Card.Title : (result.Card.Subtitle ?? ""));
                     tracks.Insert(0, new YouTubeTrack
                     {
                         VideoId = vId,
                         Title = result.Card.Title,
-                        ChannelName = result.Card.Title,
+                        ChannelName = cardChannel,
                         ChannelId = bId,
                         ThumbnailUrl = result.Card.ThumbnailUrl,
                         Subtitle = result.Card.Subtitle,
@@ -196,9 +199,12 @@ namespace YTMusicWP
                                 }
                             }
 
+                            string cardArtist = ExtractArtistFromRuns(subRuns);
+
                             topCard = new SearchCardItem
                             {
                                 Title = cardTitle,
+                                ArtistName = cardArtist,
                                 Subtitle = fullSub,
                                 ThumbnailUrl = cardThumb,
                                 ItemType = itemType,
@@ -1113,6 +1119,7 @@ namespace YTMusicWP
     public class SearchCardItem
     {
         public string Title { get; set; }
+        public string ArtistName { get; set; }
         public string Subtitle { get; set; }
         public string ThumbnailUrl { get; set; }
         public string ItemType { get; set; }

@@ -983,6 +983,22 @@ namespace YTMusicWP
 
         private void CloseFullscreenLyrics_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
         {
+            if ((DateTime.UtcNow - _lastLyricLineClickUtc).TotalMilliseconds < 250) return;
+
+            var src = e != null ? e.OriginalSource as DependencyObject : null;
+            for (int depth = 0; src != null && depth < 32; depth++)
+            {
+                var lvi = src as ListViewItem;
+                if (lvi != null)
+                {
+                    var line = lvi.DataContext as LyricLine;
+                    if (line != null && line.Time < TimeSpan.FromHours(1)) return;
+                    break;
+                }
+                if (object.ReferenceEquals(src, FullscreenLyricsView)) break;
+                src = VisualTreeHelper.GetParent(src);
+            }
+
             bool npOpen = (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible);
             if (!npOpen)
             {

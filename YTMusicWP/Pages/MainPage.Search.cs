@@ -739,35 +739,37 @@ namespace YTMusicWP
 
             await Task.Run(async () =>
             {
-                var sem = new System.Threading.SemaphoreSlim(2, 2);
-                var tasks = new List<Task>();
-
-                foreach (var item in missingItems)
+                using (var sem = new System.Threading.SemaphoreSlim(2, 2))
                 {
-                    var targetItem = item;
-                    tasks.Add(Task.Run(async () =>
-                    {
-                        await sem.WaitAsync();
-                        try
-                        {
-                            string thumb = await InnerTubeClient.GetMoodCategoryArtworkAsync(targetItem.Params);
-                            if (!string.IsNullOrEmpty(thumb))
-                            {
-                                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
-                                {
-                                    targetItem.ThumbnailUrl = thumb;
-                                });
-                            }
-                        }
-                        catch { }
-                        finally
-                        {
-                            sem.Release();
-                        }
-                    }));
-                }
+                    var tasks = new List<Task>();
 
-                try { await Task.WhenAll(tasks); } catch { }
+                    foreach (var item in missingItems)
+                    {
+                        var targetItem = item;
+                        tasks.Add(Task.Run(async () =>
+                        {
+                            await sem.WaitAsync();
+                            try
+                            {
+                                string thumb = await InnerTubeClient.GetMoodCategoryArtworkAsync(targetItem.Params);
+                                if (!string.IsNullOrEmpty(thumb))
+                                {
+                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
+                                    {
+                                        targetItem.ThumbnailUrl = thumb;
+                                    });
+                                }
+                            }
+                            catch { }
+                            finally
+                            {
+                                sem.Release();
+                            }
+                        }));
+                    }
+
+                    try { await Task.WhenAll(tasks); } catch { }
+                }
             });
         }
 
@@ -860,8 +862,7 @@ namespace YTMusicWP
 
             if (!string.IsNullOrEmpty(item.VideoId))
             {
-                // Open Shorts starting with this specific track
-                OpenShortsWithTrack(new YouTubeTrack
+                PlayTrack(new YouTubeTrack
                 {
                     VideoId = item.VideoId,
                     Title = item.Title,

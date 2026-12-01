@@ -11,19 +11,33 @@ namespace YTMusicWP
         // PLAYLIST & LIKE MANAGEMENT (Using WEB_REMIX client)
         // -----------------------------------------------------
 
+        private static bool IsEditSucceeded(JObject json, bool checkStatus = true)
+        {
+            if (json == null || json["_error"] != null || json["error"] != null) return false;
+            if (checkStatus)
+            {
+                string status = json["status"]?.ToString();
+                if (!string.IsNullOrEmpty(status))
+                {
+                    return status.Equals("STATUS_SUCCEEDED", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            return true;
+        }
+
         public static async Task<string> CreateYouTubePlaylistAsync(string title, string accessToken)
         {
             try
             {
-                if (HasCookieAuth && string.IsNullOrEmpty(accessToken))
+                if (HasCookieAuth)
                 {
                     var extra = new JObject
                     {
                         ["title"] = title,
                         ["privacyStatus"] = "PRIVATE"
                     };
-                    var json = await AuthInnerTubePostAsync("playlist/create", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
-                    if (json != null && json["_error"] == null)
+                    var json = await AuthInnerTubePostAsync("playlist/create", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                    if (IsEditSucceeded(json, checkStatus: false))
                     {
                         string newId = json["playlistId"]?.ToString();
                         if (!string.IsNullOrEmpty(newId)) return newId;
@@ -52,8 +66,8 @@ namespace YTMusicWP
             try
             {
                 var extra = new JObject { ["playlistId"] = playlistId };
-                var json = await AuthInnerTubePostAsync("playlist/delete", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
-                return json != null && json["_error"] == null;
+                var json = await AuthInnerTubePostAsync("playlist/delete", extra, accessToken, "TVHTML5", "7.20250312.16.00").ConfigureAwait(false);
+                return IsEditSucceeded(json, checkStatus: false);
             }
             catch (Exception ex)
             {
@@ -81,8 +95,8 @@ namespace YTMusicWP
                         }
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
-                return json != null && json["_error"] == null;
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                return IsEditSucceeded(json);
             }
             catch (Exception ex)
             {
@@ -110,10 +124,10 @@ namespace YTMusicWP
                         }
                     }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
                 
                 // Extract the setVideoId returned by YouTube
-                if (json != null && json["_error"] == null)
+                if (IsEditSucceeded(json))
                 {
                     var editResults = json["playlistEditResults"] as JArray;
                     if (editResults != null && editResults.Count > 0)
@@ -154,19 +168,53 @@ namespace YTMusicWP
                     ["playlistId"] = playlistId,
                     ["actions"] = new JArray { actionObj }
                 };
-                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20231214.00.00").ConfigureAwait(false);
-                if (json == null || json["_error"] != null) return false;
-
-                string status = json["status"]?.ToString();
-                if (!string.IsNullOrEmpty(status))
-                {
-                    return status.Equals("STATUS_SUCCEEDED", StringComparison.OrdinalIgnoreCase);
-                }
-                return true;
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                return IsEditSucceeded(json);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[Playlist] Error: " + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Moves a playlist item before <paramref name="movedSetVideoIdSuccessor"/> (or to end when null/empty)
+        /// via YouTube Music's ACTION_MOVE_VIDEO_BEFORE.
+        /// </summary>
+        public static async Task<bool> MoveItemYouTubePlaylistAsync(
+            string playlistId,
+            string setVideoId,
+            string movedSetVideoIdSuccessor,
+            string accessToken)
+        {
+            if (string.IsNullOrEmpty(playlistId) || playlistId.StartsWith("LOCAL_") || string.IsNullOrEmpty(setVideoId))
+                return false;
+            if (playlistId.StartsWith("VL")) playlistId = playlistId.Substring(2);
+
+            try
+            {
+                var actionObj = new JObject
+                {
+                    ["action"] = "ACTION_MOVE_VIDEO_BEFORE",
+                    ["setVideoId"] = setVideoId
+                };
+                if (!string.IsNullOrEmpty(movedSetVideoIdSuccessor))
+                {
+                    actionObj["movedSetVideoIdSuccessor"] = movedSetVideoIdSuccessor;
+                }
+
+                var extra = new JObject
+                {
+                    ["playlistId"] = playlistId,
+                    ["actions"] = new JArray { actionObj }
+                };
+                var json = await AuthInnerTubePostAsync("browse/edit_playlist", extra, accessToken, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                return IsEditSucceeded(json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[Playlist] Move error: " + ex.Message);
                 return false;
             }
         }
@@ -179,8 +227,8 @@ namespace YTMusicWP
                 {
                     ["target"] = new JObject { ["videoId"] = videoId }
                 };
-                var json = await AuthInnerTubePostAsync("like/like", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
-                return json != null && json["_error"] == null;
+                var json = await AuthInnerTubePostAsync("like/like", extra, accessToken, "TVHTML5", "7.20250312.16.00").ConfigureAwait(false);
+                return IsEditSucceeded(json, checkStatus: false);
             }
             catch (Exception ex)
             {
@@ -197,8 +245,8 @@ namespace YTMusicWP
                 {
                     ["target"] = new JObject { ["videoId"] = videoId }
                 };
-                var json = await AuthInnerTubePostAsync("like/removelike", extra, accessToken, "TVHTML5", "7.20241016.00.00").ConfigureAwait(false);
-                return json != null && json["_error"] == null;
+                var json = await AuthInnerTubePostAsync("like/removelike", extra, accessToken, "TVHTML5", "7.20250312.16.00").ConfigureAwait(false);
+                return IsEditSucceeded(json, checkStatus: false);
             }
             catch (Exception ex)
             {

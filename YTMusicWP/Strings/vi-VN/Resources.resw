@@ -1135,4 +1135,16 @@ Hãy kiểm tra kết nối rồi thử lại.</value>
   <data name="Toast_HostControlsPlayback" xml:space="preserve">
     <value>Chủ phòng đang điều khiển phát nhạc</value>
   </data>
+  <data name="Menu_MoveUp.Text" xml:space="preserve">
+    <value>Di chuyển lên</value>
+  </data>
+  <data name="Menu_MoveDown.Text" xml:space="preserve">
+    <value>Di chuyển xuống</value>
+  </data>
+  <data name="Toast_TrackMoved" xml:space="preserve">
+    <value>Đã cập nhật thứ tự playlist</value>
+  </data>
+  <data name="Toast_FailedMoveTrack" xml:space="preserve">
+    <value>Không thể đổi vị trí bài hát</value>
+  </data>
 </root>

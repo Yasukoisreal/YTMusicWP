@@ -487,7 +487,7 @@ namespace YTMusicWP
                             ["params"] = "EgIIAhgA"
                         };
                         var result = await InnerTubeClient.AuthInnerTubePostAsync("subscription/subscribe", extra, accessToken);
-                        apiSuccess = result["_error"] == null;
+                        apiSuccess = result != null && result["_error"] == null && result["error"] == null;
                     }
                     catch { }
 
@@ -525,7 +525,7 @@ namespace YTMusicWP
                             ["channelIds"] = new JArray { _currentArtistChannelId }
                         };
                         var result = await InnerTubeClient.AuthInnerTubePostAsync("subscription/unsubscribe", extra, accessToken);
-                        apiSuccess = result["_error"] == null;
+                        apiSuccess = result != null && result["_error"] == null && result["error"] == null;
                     }
                     catch { }
 

@@ -708,6 +708,8 @@ namespace YTMusicWP
             settings.Remove("GoogleAuthUser");
             settings.Remove("GooglePageId");
             InnerTubeClient.ClearCookieAuth();
+            InnerTubeClient.ClearCachedPlaybackTracking();
+            StopPlaybackTrackingSession();
             await Services.AccountStore.ClearAsync();
             RenderAccountList();
 
@@ -723,6 +725,8 @@ namespace YTMusicWP
                 cookies = cookieManager.GetCookies(new Uri("https://accounts.google.com"));
                 foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
                 cookies = cookieManager.GetCookies(new Uri("https://music.youtube.com"));
+                foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
+                cookies = cookieManager.GetCookies(new Uri("https://www.youtube.com"));
                 foreach (var cookie in cookies) cookieManager.DeleteCookie(cookie);
             }
             catch { }
@@ -1689,8 +1693,8 @@ namespace YTMusicWP
                 var fresh = new List<YouTubeSubscription>();
 
                 // Fetch YouTube Music library artists directly
-                var json = await InnerTubeClient.AuthInnerTubePostAsync("browse", new JObject { ["browseId"] = "FEmusic_library_corpus_artists" }, accessToken, "WEB_REMIX", "1.20231214.01.00");
-                if (json["_error"] != null) return;
+                var json = await InnerTubeClient.AuthInnerTubePostAsync("browse", new JObject { ["browseId"] = "FEmusic_library_corpus_artists" }, accessToken, "WEB_REMIX", "1.20260304.03.00");
+                if (json == null || json["_error"] != null || json["error"] != null) return;
 
                 var renderers = json.SelectTokens("$..musicTwoRowItemRenderer").ToList();
                 if (renderers.Count == 0)
@@ -1789,7 +1793,7 @@ namespace YTMusicWP
             {
                 string endpoint = rating == "like" ? "like/like" : (rating == "dislike" ? "like/dislike" : "like/removelike");
                 var json = await InnerTubeClient.AuthInnerTubePostAsync(endpoint, new JObject { ["target"] = new JObject { ["videoId"] = videoId } }, token);
-                return json["_error"] == null;
+                return json != null && json["_error"] == null && json["error"] == null;
             }
             catch { return false; }
         }
@@ -1859,6 +1863,20 @@ namespace YTMusicWP
             try
             {
                 return await InnerTubeClient.RemoveFromYouTubePlaylistAsync(playlistId, videoId, setVideoId, token);
+            }
+            catch { return false; }
+        }
+
+        private async Task<bool> MoveItemYouTubePlaylistAsync(string playlistId, string setVideoId, string movedSetVideoIdSuccessor)
+        {
+            if (string.IsNullOrEmpty(playlistId) || playlistId.StartsWith("LOCAL_")) return true;
+
+            string token = await GetAccessTokenAsync();
+            if (string.IsNullOrEmpty(token) && !InnerTubeClient.HasCookieAuth) return false;
+
+            try
+            {
+                return await InnerTubeClient.MoveItemYouTubePlaylistAsync(playlistId, setVideoId, movedSetVideoIdSuccessor, token);
             }
             catch { return false; }
         }

@@ -26,6 +26,7 @@ namespace YTMusicWP
         private ObservableCollection<LibraryItem> _libraryItems = new ObservableCollection<LibraryItem>();
         private bool _isViewingLikedSongs = false;
         private List<YouTubeTrack> _currentPlaylistFullTracks;
+        private ObservableCollection<YouTubeTrack> _currentPlaylistSourceCollection;
         private DispatcherTimer _playlistFilterTimer;
         private string _pendingExportM3u;
 
@@ -267,13 +268,26 @@ namespace YTMusicWP
 
         private void SetPlaylistViewTracks(IEnumerable<YouTubeTrack> tracks, string trackCountText = null)
         {
-            _currentPlaylistFullTracks = tracks != null ? tracks.ToList() : new List<YouTubeTrack>();
+            _currentPlaylistSourceCollection = tracks as ObservableCollection<YouTubeTrack>
+                ?? (tracks != null ? new ObservableCollection<YouTubeTrack>(tracks) : new ObservableCollection<YouTubeTrack>());
+            _currentPlaylistFullTracks = _currentPlaylistSourceCollection.ToList();
             ResetPlaylistFilter();
-            PlaylistSongsList.ItemsSource = tracks;
+            PlaylistSongsList.ItemsSource = _currentPlaylistSourceCollection;
             if (!string.IsNullOrEmpty(trackCountText))
                 PlaylistDetailsTrackCount.Text = trackCountText;
             else
                 PlaylistDetailsTrackCount.Text = _currentPlaylistFullTracks.Count + " tracks";
+        }
+
+        private bool IsPlaylistFilterActive()
+        {
+            if (PlaylistFilterBox != null && !string.IsNullOrWhiteSpace(PlaylistFilterBox.Text))
+                return true;
+            if (_currentPlaylistSourceCollection != null && PlaylistSongsList != null &&
+                PlaylistSongsList.ItemsSource != null &&
+                !object.ReferenceEquals(PlaylistSongsList.ItemsSource, _currentPlaylistSourceCollection))
+                return true;
+            return false;
         }
 
         private void ResetPlaylistFilter()
@@ -306,10 +320,20 @@ namespace YTMusicWP
             {
                 PlaylistFilterBox.Text = "";
             }
-            if (_currentPlaylistFullTracks != null)
+            RestoreFullPlaylistItemsSource();
+        }
+
+        private void RestoreFullPlaylistItemsSource()
+        {
+            if (_currentPlaylistSourceCollection == null && _currentPlaylistFullTracks != null)
             {
-                PlaylistSongsList.ItemsSource = _currentPlaylistFullTracks;
-                PlaylistDetailsTrackCount.Text = _currentPlaylistFullTracks.Count + " tracks";
+                _currentPlaylistSourceCollection = new ObservableCollection<YouTubeTrack>(_currentPlaylistFullTracks);
+            }
+            if (_currentPlaylistSourceCollection != null)
+            {
+                PlaylistSongsList.ItemsSource = _currentPlaylistSourceCollection;
+                PlaylistDetailsTrackCount.Text = _currentPlaylistSourceCollection.Count +
+                    (string.IsNullOrEmpty(_playlistContinuationToken) ? "" : "+") + " tracks";
             }
         }
 
@@ -343,12 +367,25 @@ namespace YTMusicWP
         {
             if (PlaylistFilterBox == null) return;
 
+            if (_currentPlaylistSourceCollection == null)
+            {
+                var sourceObs = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
+                if (sourceObs != null)
+                {
+                    _currentPlaylistSourceCollection = sourceObs;
+                }
+                else
+                {
+                    var source = PlaylistSongsList.ItemsSource as IEnumerable<YouTubeTrack>;
+                    if (source != null) _currentPlaylistSourceCollection = new ObservableCollection<YouTubeTrack>(source);
+                }
+            }
+
             if (_currentPlaylistFullTracks == null || _currentPlaylistFullTracks.Count == 0)
             {
-                var source = PlaylistSongsList.ItemsSource as IEnumerable<YouTubeTrack>;
-                if (source != null)
+                if (_currentPlaylistSourceCollection != null && _currentPlaylistSourceCollection.Count > 0)
                 {
-                    _currentPlaylistFullTracks = source.ToList();
+                    _currentPlaylistFullTracks = _currentPlaylistSourceCollection.ToList();
                 }
             }
 
@@ -357,8 +394,7 @@ namespace YTMusicWP
             string query = PlaylistFilterBox.Text.Trim();
             if (string.IsNullOrEmpty(query))
             {
-                PlaylistSongsList.ItemsSource = _currentPlaylistFullTracks;
-                PlaylistDetailsTrackCount.Text = _currentPlaylistFullTracks.Count + " tracks";
+                RestoreFullPlaylistItemsSource();
                 return;
             }
 
@@ -368,7 +404,7 @@ namespace YTMusicWP
                 (!string.IsNullOrEmpty(t.ChannelName) && t.ChannelName.ToLowerInvariant().Contains(query))
             ).ToList();
 
-            PlaylistSongsList.ItemsSource = filtered;
+            PlaylistSongsList.ItemsSource = new ObservableCollection<YouTubeTrack>(filtered);
             PlaylistDetailsTrackCount.Text = string.Format("{0} of {1} tracks", filtered.Count, _currentPlaylistFullTracks.Count);
         }
 
@@ -752,7 +788,22 @@ namespace YTMusicWP
                         if (ytTracks != null)
                         {
                             ytTracks.Remove(track);
-                            PlaylistDetailsSubtitle.Text = ytTracks.Count + " tracks";
+                        }
+                        if (_currentPlaylistSourceCollection != null && !object.ReferenceEquals(_currentPlaylistSourceCollection, ytTracks))
+                        {
+                            _currentPlaylistSourceCollection.Remove(track);
+                        }
+                        if (_currentPlaylistFullTracks != null)
+                        {
+                            _currentPlaylistFullTracks.Remove(track);
+                        }
+                        if (IsPlaylistFilterActive() && ytTracks != null && _currentPlaylistFullTracks != null)
+                        {
+                            PlaylistDetailsTrackCount.Text = string.Format("{0} of {1} tracks", ytTracks.Count, _currentPlaylistFullTracks.Count);
+                        }
+                        else if (ytTracks != null)
+                        {
+                            PlaylistDetailsTrackCount.Text = ytTracks.Count + (string.IsNullOrEmpty(_playlistContinuationToken) ? "" : "+") + " tracks";
                         }
                         ShowToast(Services.Loc.T("Toast_RemovedFromPlaylist", "Removed from playlist"));
                     }
@@ -768,9 +819,155 @@ namespace YTMusicWP
             }
         }
 
+        private bool _isReorderingPlaylist = false;
+
+        private void PlaylistSongFlyout_Opening(object sender, object e)
+        {
+            var flyout = sender as MenuFlyout;
+            if (flyout == null) return;
+
+            YouTubeTrack track = null;
+            foreach (var item in flyout.Items)
+            {
+                var candidate = item as MenuFlyoutItem;
+                if (candidate != null)
+                {
+                    track = candidate.DataContext as YouTubeTrack;
+                    if (track != null) break;
+                }
+            }
+            var ytTracks = PlaylistSongsList != null ? PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack> : null;
+
+            bool isFiltered = IsPlaylistFilterActive();
+            bool isEditableList = !_isViewingLikedSongs &&
+                !string.IsNullOrEmpty(_currentViewingYtPlaylistId) &&
+                _currentViewingYtPlaylistId != "LM" &&
+                (_currentViewingYtPlaylistId.StartsWith("LOCAL_") ||
+                 (_youtubeUserPlaylists != null && _youtubeUserPlaylists.Any(p => p.PlaylistId == _currentViewingYtPlaylistId)));
+            bool isLocal = isEditableList && _currentViewingYtPlaylistId.StartsWith("LOCAL_");
+
+            int idx = (track != null && ytTracks != null) ? ytTracks.IndexOf(track) : -1;
+            bool canMoveBase = isEditableList && !isFiltered && idx >= 0 && ytTracks != null && ytTracks.Count > 1 &&
+                (isLocal || !string.IsNullOrEmpty(track.SetVideoId));
+            bool canMoveUp = canMoveBase && idx > 0 && (isLocal || !string.IsNullOrEmpty(ytTracks[idx - 1].SetVideoId));
+            bool canMoveDown = canMoveBase && idx < ytTracks.Count - 1 &&
+                (isLocal || idx + 2 >= ytTracks.Count || !string.IsNullOrEmpty(ytTracks[idx + 2].SetVideoId));
+
+            foreach (var item in flyout.Items)
+            {
+                var mfi = item as MenuFlyoutItem;
+                if (mfi == null) continue;
+                if (mfi.Name == "MenuMoveUpItem")
+                {
+                    mfi.Visibility = canMoveBase ? Visibility.Visible : Visibility.Collapsed;
+                    mfi.IsEnabled = canMoveUp;
+                }
+                else if (mfi.Name == "MenuMoveDownItem")
+                {
+                    mfi.Visibility = canMoveBase ? Visibility.Visible : Visibility.Collapsed;
+                    mfi.IsEnabled = canMoveDown;
+                }
+                else if (mfi.Name == "MenuRemoveFromPlaylistItem")
+                {
+                    mfi.Visibility = isEditableList ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+        }
+
+        private async void MenuMoveUpInPlaylist_Click(object sender, RoutedEventArgs e)
+        {
+            var track = (sender as MenuFlyoutItem)?.DataContext as YouTubeTrack;
+            await MoveTrackInPlaylistAsync(track, -1);
+        }
+
+        private async void MenuMoveDownInPlaylist_Click(object sender, RoutedEventArgs e)
+        {
+            var track = (sender as MenuFlyoutItem)?.DataContext as YouTubeTrack;
+            await MoveTrackInPlaylistAsync(track, 1);
+        }
+
+        private async Task MoveTrackInPlaylistAsync(YouTubeTrack track, int delta)
+        {
+            if (track == null || _isViewingLikedSongs || string.IsNullOrEmpty(_currentViewingYtPlaylistId) ||
+                _currentViewingYtPlaylistId == "LM" || _isReorderingPlaylist) return;
+            if (IsPlaylistFilterActive()) return;
+            var ytTracks = PlaylistSongsList != null ? PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack> : null;
+            if (ytTracks == null || ytTracks.Count < 2) return;
+
+            int idx = ytTracks.IndexOf(track);
+            int targetIdx = idx + delta;
+            if (idx < 0 || targetIdx < 0 || targetIdx >= ytTracks.Count) return;
+
+            string playlistId = _currentViewingYtPlaylistId;
+            bool isLocal = playlistId.StartsWith("LOCAL_");
+            if (!isLocal && (_youtubeUserPlaylists == null || !_youtubeUserPlaylists.Any(p => p.PlaylistId == playlistId)))
+                return;
+
+            _isReorderingPlaylist = true;
+            try
+            {
+                bool ok;
+                if (isLocal)
+                {
+                    ok = true;
+                }
+                else
+                {
+                    var setIds = ytTracks.Select(t => t.SetVideoId).ToList();
+                    string movedSetId, successorSetId;
+                    if (!Services.PlaybackTrackingHelper.TryComputeMoveBeforeTarget(setIds, idx, delta, out movedSetId, out successorSetId))
+                    {
+                        ShowToast(Services.Loc.T("Toast_FailedMoveTrack", "Failed to reorder track"));
+                        return;
+                    }
+                    ok = await MoveItemYouTubePlaylistAsync(playlistId, movedSetId, successorSetId);
+                }
+
+                if (!ok)
+                {
+                    ShowToast(Services.Loc.T("Toast_FailedMoveTrack", "Failed to reorder track"));
+                    return;
+                }
+
+                if (playlistId != _currentViewingYtPlaylistId || PlaylistDetailsView.Visibility != Visibility.Visible) return;
+
+                int currentIdx = ytTracks.IndexOf(track);
+                if (currentIdx < 0 || currentIdx + delta < 0 || currentIdx + delta >= ytTracks.Count) return;
+
+                ytTracks.Move(currentIdx, currentIdx + delta);
+                if (_currentPlaylistFullTracks != null && !object.ReferenceEquals(_currentPlaylistFullTracks, ytTracks))
+                {
+                    int fullIdx = _currentPlaylistFullTracks.IndexOf(track);
+                    if (fullIdx >= 0 && fullIdx + delta >= 0 && fullIdx + delta < _currentPlaylistFullTracks.Count)
+                    {
+                        _currentPlaylistFullTracks.RemoveAt(fullIdx);
+                        _currentPlaylistFullTracks.Insert(fullIdx + delta, track);
+                    }
+                }
+
+                if (isLocal)
+                {
+                    await SaveLocalPlaylistTracksAsync(playlistId, ytTracks.ToList());
+                }
+
+                ShowToast(Services.Loc.T("Toast_TrackMoved", "Updated playlist order"));
+            }
+            catch
+            {
+                ShowToast(Services.Loc.T("Toast_FailedMoveTrack", "Failed to reorder track"));
+            }
+            finally
+            {
+                _isReorderingPlaylist = false;
+            }
+        }
+
         private void PlaylistsListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             _currentViewingPlaylist = e.ClickedItem as UserPlaylist;
+            _currentViewingYtPlaylistId = null;
+            _playlistContinuationToken = null;
+            _isViewingLikedSongs = false;
             if (_currentViewingPlaylist != null)
             {
                 PlaylistDetailsTitle.Text = _currentViewingPlaylist.Name;
@@ -786,8 +983,7 @@ namespace YTMusicWP
                 {
                     PlaylistDetailsCoverRect.Visibility = Visibility.Collapsed;
                 }
-                PlaylistSongsList.ItemsSource = _currentViewingPlaylist.Tracks;
-                PlaylistDetailsTrackCount.Text = (_currentViewingPlaylist.Tracks != null ? _currentViewingPlaylist.Tracks.Count : 0) + " tracks";
+                SetPlaylistViewTracks(_currentViewingPlaylist.Tracks, (_currentViewingPlaylist.Tracks != null ? _currentViewingPlaylist.Tracks.Count : 0) + " tracks");
                 Services.MotionHelper.BeginSlideIn(PlaylistDetailsView, PlaylistTransform, PlaylistSlideInStoryboard, PlaylistSlideOutStoryboard);
             }
         }
@@ -804,6 +1000,10 @@ namespace YTMusicWP
             PlaylistDetailsCoverRect.Visibility = Visibility.Collapsed;
             PlaylistSongsList.ItemsSource = null;
             _isViewingLikedSongs = false;
+            _currentViewingYtPlaylistId = null;
+            _currentViewingPlaylist = null;
+            _playlistContinuationToken = null;
+            _currentPlaylistSourceCollection = null;
             ResetPlaylistFilter();
             _currentPlaylistFullTracks = null;
         }
@@ -1678,7 +1878,7 @@ namespace YTMusicWP
                     }
 
                     // 2. Regular YouTube Playlist Pagination
-                    if (!_isViewingLikedSongs && !string.IsNullOrEmpty(_playlistContinuationToken) && !_isLoadingMorePlaylist)
+                    if (!_isViewingLikedSongs && !IsPlaylistFilterActive() && !string.IsNullOrEmpty(_playlistContinuationToken) && !_isLoadingMorePlaylist)
                     {
                         string viewingPlId = _currentViewingYtPlaylistId;
                         if (string.IsNullOrEmpty(viewingPlId) || viewingPlId.StartsWith("LOCAL_")) return;
@@ -1692,14 +1892,21 @@ namespace YTMusicWP
 
                             if (plResult != null)
                             {
-                                var tracks = PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>;
-                                if (tracks != null)
+                                var targetList = _currentPlaylistSourceCollection ?? (PlaylistSongsList.ItemsSource as ObservableCollection<YouTubeTrack>);
+                                if (targetList != null)
                                 {
                                     foreach (var track in plResult.Tracks)
                                     {
-                                        tracks.Add(track);
+                                        targetList.Add(track);
+                                        if (_currentPlaylistFullTracks != null && !object.ReferenceEquals(_currentPlaylistFullTracks, targetList))
+                                        {
+                                            _currentPlaylistFullTracks.Add(track);
+                                        }
                                     }
-                                    PlaylistDetailsTrackCount.Text = tracks.Count + (string.IsNullOrEmpty(plResult.ContinuationToken) ? "" : "+") + " tracks";
+                                    if (!IsPlaylistFilterActive())
+                                    {
+                                        PlaylistDetailsTrackCount.Text = targetList.Count + (string.IsNullOrEmpty(plResult.ContinuationToken) ? "" : "+") + " tracks";
+                                    }
                                 }
                                 _playlistContinuationToken = plResult.ContinuationToken;
                             }
