@@ -194,5 +194,15 @@ namespace YTMusicWP.Tests
             Assert.AreEqual(0, seekEmpty.SeekMediaTimescale);
             Assert.AreEqual(0L, seekEmpty.SeekTimeMs);
         }
+
+        [TestMethod]
+        public void ExtractSabrRedirectAndError_ZeroLengthStringField_TerminatesSafely()
+        {
+            // Field 1 (wireType 2) with length 0 followed by field 2 (code 7)
+            byte[] zeroLenPayload = new byte[] { 0x0A, 0x00, 0x10, 0x07 };
+            Assert.IsNull(UmpParser.ExtractSabrRedirectUrl(zeroLenPayload));
+            string err = UmpParser.ExtractSabrError(zeroLenPayload);
+            Assert.AreEqual("Unknown (code 7)", err);
+        }
     }
 }

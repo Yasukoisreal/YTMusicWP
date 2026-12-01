@@ -72,6 +72,10 @@
     <Compile Include="CommentTextTokenizerTests.cs" />
     <Compile Include="LyricsMotionMathTests.cs" />
     <Compile Include="SpotifyCanvasTests.cs" />
+    <Compile Include="PlaybackTrackingHelperTests.cs" />
+    <Compile Include="..\YTMusicWP\Services\PlaybackTrackingHelper.cs">
+      <Link>Sources\PlaybackTrackingHelper.cs</Link>
+    </Compile>
     <Compile Include="..\YTMusicWP\Services\CommentTextTokenizer.cs">
       <Link>Sources\CommentTextTokenizer.cs</Link>
     </Compile>
