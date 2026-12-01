@@ -107,7 +107,7 @@ namespace YTMusicWP
                     {
                         Title = "Recently Played",
                         Subtitle = "Playlist • " + historyTracks.Count + " songs",
-                        IconGlyph = null,
+                        IconGlyph = "\uE121",
                         ThumbnailUrl = null,
                         IsCircle = false,
                         ItemType = "recent",
@@ -123,7 +123,7 @@ namespace YTMusicWP
                 {
                     Title = "Liked Songs",
                     Subtitle = "Playlist • " + favoriteTracks.Count + " songs",
-                    IconGlyph = null,
+                    IconGlyph = "\u2665",
                     ThumbnailUrl = null,
                     IsCircle = false,
                     ItemType = "favorites",
@@ -166,7 +166,7 @@ namespace YTMusicWP
                         Title = track.Title,
                         Subtitle = track.ChannelName,
                         ThumbnailUrl = track.ThumbnailUrl,
-                        IconGlyph = null,
+                        IconGlyph = string.IsNullOrEmpty(track.ThumbnailUrl) ? "\uE189" : null,
                         IsCircle = false,
                         ItemType = "song",
                         Tag = track
@@ -194,7 +194,7 @@ namespace YTMusicWP
                         Title = ytpl.Title,
                         Subtitle = "Playlist • " + ytpl.TrackCount + " tracks",
                         ThumbnailUrl = ytpl.ThumbnailUrl,
-                        IconGlyph = null,
+                        IconGlyph = string.IsNullOrEmpty(ytpl.ThumbnailUrl) ? "\uE142" : null,
                         IsCircle = false,
                         ItemType = "ytplaylist",
                         Tag = ytpl
@@ -211,7 +211,7 @@ namespace YTMusicWP
                     {
                         Title = "Downloaded Songs",
                         Subtitle = "Playlist • " + downloadedTracks.Count + " songs",
-                        IconGlyph = null,
+                        IconGlyph = "\uE118",
                         ThumbnailUrl = null,
                         IsCircle = false,
                         ItemType = "downloads",
@@ -253,7 +253,7 @@ namespace YTMusicWP
                     {
                         Title = "Recently Played",
                         Subtitle = "Playlist • " + historyTracks.Count + " songs",
-                        IconGlyph = null,
+                        IconGlyph = "\uE121",
                         ThumbnailUrl = null,
                         IsCircle = false,
                         ItemType = "recent",

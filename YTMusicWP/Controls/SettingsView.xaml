@@ -152,7 +152,7 @@
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                             <Border Background="#3B82F6" CornerRadius="12" Width="28" Height="28" Margin="0,0,10,0">
-                                
+                                <TextBlock Text="&#xE128;" FontFamily="Segoe UI Symbol" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Uid="Settings_LanguageLocation" Text="Language &amp; Location" FontSize="16" FontFamily="{StaticResource MontserratSemiBold}" Foreground="White" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -355,7 +355,7 @@
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                             <Border Background="#A855F7" CornerRadius="12" Width="28" Height="28" Margin="0,0,10,0">
-                                
+                                <TextBlock Text="&#xE142;" FontFamily="Segoe UI Symbol" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Uid="Settings_Playback" Text="Playback" FontSize="16" FontFamily="{StaticResource MontserratSemiBold}" Foreground="White" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -599,7 +599,7 @@
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                             <Border Background="#00E5FF" CornerRadius="12" Width="28" Height="28" Margin="0,0,10,0">
-                                
+                                <TextBlock Text="&#xE125;" FontFamily="Segoe UI Symbol" FontSize="13" Foreground="#0F0F0F" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Uid="Settings_ListenTogether" Text="Listen Together" FontSize="16" FontFamily="{StaticResource MontserratSemiBold}" Foreground="White" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -710,7 +710,7 @@
                             <!-- Downloaded Music Item -->
                             <Grid Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    
+                                    <TextBlock Text="&#xE189;" FontFamily="Segoe UI Symbol" FontSize="12" Foreground="#AAA" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock x:Uid="Settings_DownloadedSongs" Text="Downloaded Songs" FontSize="13" Foreground="#DDD" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="StorageDownloadsCountText" x:FieldModifier="internal" Text="" FontSize="11" Foreground="#666" Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -720,7 +720,7 @@
                             <!-- Image Cache Item -->
                             <Grid Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    
+                                    <TextBlock Text="&#xE158;" FontFamily="Segoe UI Symbol" FontSize="12" Foreground="#AAA" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock x:Uid="Settings_ImageCache" Text="Image Cache" FontSize="13" Foreground="#DDD" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="StorageImagesCountText" x:FieldModifier="internal" Text="" FontSize="11" Foreground="#666" Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -730,7 +730,7 @@
                             <!-- Temp Stream Files Item -->
                             <Grid Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    
+                                    <TextBlock Text="&#xE15D;" FontFamily="Segoe UI Symbol" FontSize="12" Foreground="#AAA" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock x:Uid="Settings_TempStreams" Text="Temporary Streams" FontSize="13" Foreground="#DDD" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="StorageTempCountText" x:FieldModifier="internal" Text="" FontSize="11" Foreground="#666" Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -740,7 +740,7 @@
                             <!-- Data & Database Item -->
                             <Grid Margin="0,0,0,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    
+                                    <TextBlock Text="&#xE130;" FontFamily="Segoe UI Symbol" FontSize="12" Foreground="#AAA" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock x:Uid="Settings_AppData" Text="App Data &amp; Playlists" FontSize="13" Foreground="#DDD" VerticalAlignment="Center"/>
                                 </StackPanel>
                                  <TextBlock x:Name="StorageDataSizeText" x:FieldModifier="internal" Text="-- KB" FontSize="13" FontFamily="{StaticResource MontserratSemiBold}" Foreground="#FFF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -767,7 +767,7 @@
                             <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="10">
                                 <Grid Margin="16,0">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        
+                                        <TextBlock Text="&#xE188;" FontFamily="Segoe UI Symbol" FontSize="12" Foreground="#DDD" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                         <TextBlock x:Uid="Settings_ExportDownloads" Text="Export Downloads to Music folder" FontFamily="{StaticResource MontserratSemiBold}" FontSize="13" Foreground="#DDD" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>

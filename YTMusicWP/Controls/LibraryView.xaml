@@ -233,7 +233,7 @@
                         <Grid Width="56" Height="56" Margin="0,0,12,0">
                             <!-- Fallback: icon on dark background (always rendered behind) -->
                             <Border CornerRadius="6" Background="{StaticResource SurfaceHighBrush}">
-                                <TextBlock Text="{Binding IconGlyph}" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
+                                <TextBlock Text="{Binding IconGlyph}" FontFamily="Segoe UI Symbol" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
                             </Border>
                             <!-- Thumbnail image on top (covers icon when available) -->
                             <Border CornerRadius="6">
