@@ -995,14 +995,23 @@ namespace YTMusicWP
         {
             if (CanvasIdleLyricText == null) return;
             string line = null;
-            if (currentLyrics != null && currentLyricIndex >= 0 && currentLyricIndex < currentLyrics.Count)
+            if (currentLyrics != null && currentLyrics.Count > 0 &&
+                LyricsListView != null && LyricsListView.Visibility == Visibility.Visible)
             {
-                var item = currentLyrics[currentLyricIndex];
-                if (item != null && !item.IsInterlude && !string.IsNullOrWhiteSpace(item.Text))
-                    line = item.Text;
+                int idx = ResolveStripLyricIndex();
+                if (idx >= 0 && idx < currentLyrics.Count)
+                {
+                    var item = currentLyrics[idx];
+                    if (item != null && !item.IsInterlude && item.Time < TimeSpan.FromHours(1) && !string.IsNullOrWhiteSpace(item.Text))
+                    {
+                        line = item.Text;
+                    }
+                }
             }
-            CanvasIdleLyricText.Text = line ?? "";
-            CanvasIdleLyricText.Visibility = string.IsNullOrEmpty(line) ? Visibility.Collapsed : Visibility.Visible;
+            string targetText = line ?? "";
+            Visibility targetVis = string.IsNullOrEmpty(line) ? Visibility.Collapsed : Visibility.Visible;
+            if (CanvasIdleLyricText.Text != targetText) CanvasIdleLyricText.Text = targetText;
+            if (CanvasIdleLyricText.Visibility != targetVis) CanvasIdleLyricText.Visibility = targetVis;
         }
 
         private void ResetCanvasControlsToVisible(bool stopTimer)

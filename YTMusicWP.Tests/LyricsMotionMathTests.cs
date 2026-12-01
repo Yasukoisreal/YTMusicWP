@@ -57,5 +57,24 @@ namespace YTMusicWP.Tests
                 Assert.IsTrue(lag3 >= lag2 - 0.5, "Row 8 overtook Row 7 at ms=" + ms);
             }
         }
+
+        [TestMethod]
+        public void ComputeStripSlideOffsetPx_MatchesThirtyFivePercentRule()
+        {
+            Assert.AreEqual(0.0, LyricsMotionMath.ComputeStripSlideOffsetPx(0.0), 1e-6);
+            Assert.AreEqual(0.0, LyricsMotionMath.ComputeStripSlideOffsetPx(-5.0), 1e-6);
+            Assert.AreEqual(7.7, LyricsMotionMath.ComputeStripSlideOffsetPx(22.0), 1e-6);
+            Assert.AreEqual(340.0, LyricsMotionMath.StripLineChangeMs, 1e-6);
+            Assert.AreEqual(600.0, LyricsMotionMath.StripLastWordFallbackMs, 1e-6);
+        }
+
+        [TestMethod]
+        public void ComputeStripWordSweepPx_ClampsAndInterpolatesPixelBounds()
+        {
+            Assert.AreEqual(26.0, LyricsMotionMath.ComputeStripWordSweepPx(26.0, 54.0, -50.0, 400.0), 1e-6);
+            Assert.AreEqual(40.0, LyricsMotionMath.ComputeStripWordSweepPx(26.0, 54.0, 200.0, 400.0), 1e-6);
+            Assert.AreEqual(54.0, LyricsMotionMath.ComputeStripWordSweepPx(26.0, 54.0, 900.0, 400.0), 1e-6);
+            Assert.AreEqual(30.0, LyricsMotionMath.ComputeStripWordSweepPx(30.0, 30.0, 100.0, 400.0), 1e-6);
+        }
     }
 }

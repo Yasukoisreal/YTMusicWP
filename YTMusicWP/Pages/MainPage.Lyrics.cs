@@ -139,6 +139,7 @@ namespace YTMusicWP
             ClearLitLines();
             ClearMiniLyric();
             UpdateAppleMusicLyricStrip(TimeSpan.Zero, force: true);
+            SyncCanvasIdleLyric();
             UpdateLyricsOffsetUI();
             _cachedLyricsScrollViewer = null;
             _cachedFullscreenLyricsScrollViewer = null;
@@ -761,6 +762,7 @@ namespace YTMusicWP
                 ForceUpdateLyricUI();
             }
             UpdateAppleMusicLyricStrip(effPos, force: true);
+            SyncCanvasIdleLyric();
             UpdateLyricsOffsetUI();
             UpdateWordTimerState();
         }
@@ -1328,8 +1330,7 @@ namespace YTMusicWP
                            && LyricsListView != null && LyricsListView.Visibility == Visibility.Visible;
             bool isAmMain = _isAppleMusicStyle && !isFs && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible
                          && (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0)
-                         && LyricsListView != null && LyricsListView.Visibility == Visibility.Visible
-                         && _hasWordSyncedLyrics;
+                         && LyricsListView != null && LyricsListView.Visibility == Visibility.Visible;
 
             bool isVisible = isFs || isNpLyrics || isAmMain;
             bool isPlaying = false;
@@ -1348,8 +1349,14 @@ namespace YTMusicWP
                 if (_lyricsWordTimer == null)
                 {
                     _lyricsWordTimer = new DispatcherTimer();
-                    _lyricsWordTimer.Interval = TimeSpan.FromMilliseconds(60);
                     _lyricsWordTimer.Tick += LyricsWordTimer_Tick;
+                }
+                TimeSpan desiredInterval = (isFs || isNpLyrics || _hasWordSyncedLyrics)
+                    ? TimeSpan.FromMilliseconds(60)
+                    : TimeSpan.FromMilliseconds(120);
+                if (_lyricsWordTimer.Interval != desiredInterval)
+                {
+                    _lyricsWordTimer.Interval = desiredInterval;
                 }
                 if (!_lyricsWordTimer.IsEnabled)
                 {
@@ -1363,7 +1370,12 @@ namespace YTMusicWP
                 {
                     _lyricsWordTimer.Stop();
                 }
+                if (!isAmMain)
+                {
+                    _stripWasVisibleOnScreen = false;
+                }
             }
+            UpdateLyricsRenderHook();
         }
 
         // The word timer ticks ~16x/s. Asking the background audio process for its state and position on every tick
@@ -1413,7 +1425,20 @@ namespace YTMusicWP
             _lyricsClockBase = pos;
             _lyricsClock.Reset();
             _lyricsClock.Start();
+            UpdateLyricsRenderHook();
             return true;
+        }
+
+        private bool TryGetStripClockPosition(out TimeSpan pos)
+        {
+            if (_lyricsClock.IsRunning)
+            {
+                double rate = _playbackSpeeds[_playbackSpeedIndex];
+                pos = _lyricsClockBase + TimeSpan.FromTicks((long)(_lyricsClock.Elapsed.Ticks * rate));
+                return true;
+            }
+            pos = TimeSpan.Zero;
+            return false;
         }
 
         private void LyricsWordTimer_Tick(object sender, object e)
@@ -1460,7 +1485,7 @@ namespace YTMusicWP
                              && (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0)
                              && LyricsListView != null && LyricsListView.Visibility == Visibility.Visible;
 
-                if (!isFs && !isNpLyrics && (!isAmMain || !_hasWordSyncedLyrics))
+                if (!isFs && !isNpLyrics && !isAmMain)
                 {
                     UpdateWordTimerState();
                     return;
@@ -1488,7 +1513,8 @@ namespace YTMusicWP
                     }
                     if (isAmMain)
                     {
-                        UpdateAppleMusicLyricStrip(effPos, force: true);
+                        UpdateAppleMusicLyricStrip(effPos);
+                        SyncCanvasIdleLyric();
                     }
                 }
                 else if (currentLyricIndex >= 0 && currentLyricIndex < currentLyrics.Count)
@@ -2561,6 +2587,7 @@ namespace YTMusicWP
                 {
                     UpdateActiveLineWordProgress(effPos, false);
                     UpdateAppleMusicLyricStrip(effPos, force: true);
+                    SyncCanvasIdleLyric();
                 }
             }
         }
@@ -2597,24 +2624,88 @@ namespace YTMusicWP
 
         // ── Apple Music Lyric Strip (MAIN Player, above seek bar) ──
 
+        private enum StripKind { None, Waiting, Sung }
+
         private sealed class StripWordSpan
         {
             public TimeSpan Start;
             public TimeSpan End;
-            public int StartChar;
-            public int Length;
+            public double LeftPx;
+            public double RightPx;
         }
 
         private static readonly SolidColorBrush _stripBrightBrush = new SolidColorBrush(Colors.White);
         private static readonly SolidColorBrush _stripUnsungBrush = new SolidColorBrush(Color.FromArgb(0x73, 0xFF, 0xFF, 0xFF));
 
+        private StripKind _stripKind = StripKind.None;
         private int _stripLastIndex = -99;
         private string _stripLastText = null;
+        private string _stripRenderedText = "";
         private bool _stripHasWords = false;
+        private bool _stripWasVisibleOnScreen = false;
         private double _stripMeasuredWidth = 0;
-        private int _stripTotalChars = 0;
+        private double _stripLastClipW = -1.0;
         private readonly List<StripWordSpan> _stripWordSpans = new List<StripWordSpan>(16);
+        private TextBlock _stripMeasureTb;
         private Windows.UI.Xaml.Media.Animation.Storyboard _stripMarqueeSb;
+        private Windows.UI.Xaml.Media.Animation.Storyboard _stripTransitionSb;
+        private int _stripTransitionGen = 0;
+        private RectangleGeometry _stripLitClip;
+        private RectangleGeometry _stripOutLitClip;
+
+        private bool IsAppleMusicMainStripVisible()
+        {
+            return _isAppleMusicStyle
+                && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible
+                && (FullscreenLyricsView == null || FullscreenLyricsView.Visibility != Visibility.Visible)
+                && (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0);
+        }
+
+        private bool IsStripFrameSweepActive()
+        {
+            return !Services.MemoryHelper.IsLowMemoryDevice
+                && _stripKind == StripKind.Sung
+                && _stripHasWords
+                && _stripWordSpans.Count > 0
+                && !_isSliderManipulating
+                && _lyricsWordTimer != null && _lyricsWordTimer.IsEnabled
+                && IsAppleMusicMainStripVisible();
+        }
+
+        private double MeasureStripTextWidth(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0.0;
+            if (_stripMeasureTb == null)
+            {
+                _stripMeasureTb = new TextBlock
+                {
+                    FontSize = AppleMusicLyricStripBaseText != null ? AppleMusicLyricStripBaseText.FontSize : 14,
+                    FontWeight = AppleMusicLyricStripBaseText != null ? AppleMusicLyricStripBaseText.FontWeight : Windows.UI.Text.FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.NoWrap
+                };
+                if (AppleMusicLyricStripBaseText != null && AppleMusicLyricStripBaseText.FontFamily != null)
+                {
+                    _stripMeasureTb.FontFamily = AppleMusicLyricStripBaseText.FontFamily;
+                }
+            }
+            _stripMeasureTb.Text = text;
+            _stripMeasureTb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return _stripMeasureTb.DesiredSize.Width;
+        }
+
+        private void EnsureStripHostClip()
+        {
+            if (AppleMusicLyricStripClipHost == null || AppleMusicLyricStripClipHost.Clip != null) return;
+            double w = AppleMusicLyricStripClipHost.ActualWidth;
+            double h = AppleMusicLyricStripClipHost.ActualHeight > 0 ? AppleMusicLyricStripClipHost.ActualHeight : 22.0;
+            if (w > 0)
+            {
+                AppleMusicLyricStripClipHost.Clip = new RectangleGeometry
+                {
+                    Rect = new Rect(0, -4, w, h + 8)
+                };
+            }
+        }
 
         private void AppleMusicLyricStrip_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
         {
@@ -2623,13 +2714,18 @@ namespace YTMusicWP
             NowPlayingPivot.SelectedIndex = 1;
         }
 
+        private void AppleMusicLyricStripClipHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (AppleMusicLyricStripClipHost == null) return;
+            AppleMusicLyricStripClipHost.Clip = new RectangleGeometry
+            {
+                Rect = new Rect(0, -4, Math.Max(0, e.NewSize.Width), Math.Max(0, e.NewSize.Height + 8))
+            };
+        }
+
         private void AppleMusicLyricStripCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (AppleMusicLyricStripCanvas == null) return;
-            AppleMusicLyricStripCanvas.Clip = new RectangleGeometry
-            {
-                Rect = new Rect(0, 0, Math.Max(0, e.NewSize.Width), Math.Max(0, e.NewSize.Height))
-            };
+            // Viewport clipping is handled by AppleMusicLyricStripClipHost so vertical slide transitions fade cleanly
         }
 
         private void StopAppleMusicLyricStripMarquee()
@@ -2642,6 +2738,226 @@ namespace YTMusicWP
             if (AppleMusicLyricStripTranslate != null)
             {
                 AppleMusicLyricStripTranslate.X = 0;
+            }
+        }
+
+        private void StopAppleMusicLyricStripTransition()
+        {
+            _stripTransitionGen++;
+            if (_stripTransitionSb != null)
+            {
+                try { _stripTransitionSb.Stop(); } catch { }
+                _stripTransitionSb = null;
+            }
+            if (AppleMusicLyricStripOutLayer != null)
+            {
+                AppleMusicLyricStripOutLayer.Visibility = Visibility.Collapsed;
+                AppleMusicLyricStripOutLayer.Opacity = 0;
+            }
+            if (AppleMusicLyricStripOutY != null) AppleMusicLyricStripOutY.Y = 0;
+            if (AppleMusicLyricStripOutX != null) AppleMusicLyricStripOutX.X = 0;
+            if (AppleMusicLyricStripOutDots != null) AppleMusicLyricStripOutDots.Visibility = Visibility.Collapsed;
+            if (AppleMusicLyricStripOutCanvas != null) AppleMusicLyricStripOutCanvas.Visibility = Visibility.Collapsed;
+            if (AppleMusicLyricStripOutBaseText != null) AppleMusicLyricStripOutBaseText.Text = "";
+            if (AppleMusicLyricStripOutLitText != null)
+            {
+                AppleMusicLyricStripOutLitText.Text = "";
+                AppleMusicLyricStripOutLitText.Clip = null;
+                AppleMusicLyricStripOutLitText.Visibility = Visibility.Collapsed;
+            }
+            if (AppleMusicLyricStripActiveLayer != null) AppleMusicLyricStripActiveLayer.Opacity = 1;
+            if (AppleMusicLyricStripActiveY != null) AppleMusicLyricStripActiveY.Y = 0;
+        }
+
+        private static Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames CreateStripKeyFrameAnim(
+            DependencyObject target, string property, double fromVal, double toVal, double durationMs)
+        {
+            var anim = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+            anim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.DiscreteDoubleKeyFrame
+            {
+                Value = fromVal,
+                KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero)
+            });
+            anim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.SplineDoubleKeyFrame
+            {
+                Value = toVal,
+                KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)),
+                KeySpline = new Windows.UI.Xaml.Media.Animation.KeySpline
+                {
+                    ControlPoint1 = new Point(0.4, 0.0),
+                    ControlPoint2 = new Point(0.2, 1.0)
+                }
+            });
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, target);
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, property);
+            return anim;
+        }
+
+        private void StartAppleMusicLyricStripTransition(
+            StripKind outKind, string outText, bool outHadWords,
+            double outStartOpacity, double outStartY, double outMarqueeX, Rect? outLitClipRect,
+            bool hasIncoming)
+        {
+            if (AppleMusicLyricStripActiveLayer == null || AppleMusicLyricStripActiveY == null) return;
+
+            _stripTransitionGen++;
+            int gen = _stripTransitionGen;
+            if (_stripTransitionSb != null)
+            {
+                try { _stripTransitionSb.Stop(); } catch { }
+                _stripTransitionSb = null;
+            }
+
+            double hostH = (AppleMusicLyricStripClipHost != null && AppleMusicLyricStripClipHost.ActualHeight > 0)
+                ? AppleMusicLyricStripClipHost.ActualHeight
+                : 22.0;
+            double slidePx = Services.LyricsMotionMath.ComputeStripSlideOffsetPx(hostH);
+            if (slidePx <= 0.0) slidePx = 7.7;
+
+            bool hasOutgoing = false;
+            if (AppleMusicLyricStripOutLayer != null && AppleMusicLyricStripOutY != null)
+            {
+                if (outKind == StripKind.Waiting && outStartOpacity > 0.01)
+                {
+                    hasOutgoing = true;
+                    if (AppleMusicLyricStripOutDots != null) AppleMusicLyricStripOutDots.Visibility = Visibility.Visible;
+                    if (AppleMusicLyricStripOutCanvas != null) AppleMusicLyricStripOutCanvas.Visibility = Visibility.Collapsed;
+                }
+                else if (outKind == StripKind.Sung && !string.IsNullOrEmpty(outText) && outStartOpacity > 0.01)
+                {
+                    hasOutgoing = true;
+                    if (AppleMusicLyricStripOutDots != null) AppleMusicLyricStripOutDots.Visibility = Visibility.Collapsed;
+                    if (AppleMusicLyricStripOutCanvas != null) AppleMusicLyricStripOutCanvas.Visibility = Visibility.Visible;
+                    if (AppleMusicLyricStripOutX != null) AppleMusicLyricStripOutX.X = outMarqueeX;
+                    if (AppleMusicLyricStripOutBaseText != null)
+                    {
+                        AppleMusicLyricStripOutBaseText.Foreground = outHadWords ? _stripUnsungBrush : _stripBrightBrush;
+                        AppleMusicLyricStripOutBaseText.Text = outText;
+                    }
+                    if (AppleMusicLyricStripOutLitText != null)
+                    {
+                        if (outHadWords && outLitClipRect.HasValue)
+                        {
+                            if (_stripOutLitClip == null) _stripOutLitClip = new RectangleGeometry();
+                            _stripOutLitClip.Rect = outLitClipRect.Value;
+                            AppleMusicLyricStripOutLitText.Clip = _stripOutLitClip;
+                            AppleMusicLyricStripOutLitText.Foreground = _stripBrightBrush;
+                            AppleMusicLyricStripOutLitText.Text = outText;
+                            AppleMusicLyricStripOutLitText.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            AppleMusicLyricStripOutLitText.Text = "";
+                            AppleMusicLyricStripOutLitText.Clip = null;
+                            AppleMusicLyricStripOutLitText.Visibility = Visibility.Collapsed;
+                        }
+                    }
+                }
+            }
+
+            if (!hasOutgoing && !hasIncoming)
+            {
+                StopAppleMusicLyricStripTransition();
+                return;
+            }
+
+            double durMs = Services.LyricsMotionMath.StripLineChangeMs;
+            var sb = new Windows.UI.Xaml.Media.Animation.Storyboard();
+
+            if (hasOutgoing)
+            {
+                AppleMusicLyricStripOutLayer.Opacity = outStartOpacity;
+                AppleMusicLyricStripOutY.Y = outStartY;
+                AppleMusicLyricStripOutLayer.Visibility = Visibility.Visible;
+                sb.Children.Add(CreateStripKeyFrameAnim(AppleMusicLyricStripOutLayer, "Opacity", outStartOpacity, 0.0, durMs));
+                sb.Children.Add(CreateStripKeyFrameAnim(AppleMusicLyricStripOutY, "Y", outStartY, -slidePx, durMs));
+            }
+            else if (AppleMusicLyricStripOutLayer != null)
+            {
+                AppleMusicLyricStripOutLayer.Visibility = Visibility.Collapsed;
+                AppleMusicLyricStripOutLayer.Opacity = 0;
+            }
+
+            if (hasIncoming)
+            {
+                AppleMusicLyricStripActiveLayer.Opacity = 0.0;
+                AppleMusicLyricStripActiveY.Y = slidePx;
+                sb.Children.Add(CreateStripKeyFrameAnim(AppleMusicLyricStripActiveLayer, "Opacity", 0.0, 1.0, durMs));
+                sb.Children.Add(CreateStripKeyFrameAnim(AppleMusicLyricStripActiveY, "Y", slidePx, 0.0, durMs));
+            }
+            else
+            {
+                AppleMusicLyricStripActiveLayer.Opacity = 1.0;
+                AppleMusicLyricStripActiveY.Y = 0.0;
+            }
+
+            sb.Completed += (s, e) =>
+            {
+                if (gen != _stripTransitionGen) return;
+                _stripTransitionSb = null;
+                if (AppleMusicLyricStripOutLayer != null)
+                {
+                    AppleMusicLyricStripOutLayer.Visibility = Visibility.Collapsed;
+                    AppleMusicLyricStripOutLayer.Opacity = 0;
+                }
+                if (AppleMusicLyricStripOutY != null) AppleMusicLyricStripOutY.Y = 0;
+                if (AppleMusicLyricStripOutX != null) AppleMusicLyricStripOutX.X = 0;
+                if (AppleMusicLyricStripOutDots != null) AppleMusicLyricStripOutDots.Visibility = Visibility.Collapsed;
+                if (AppleMusicLyricStripOutCanvas != null) AppleMusicLyricStripOutCanvas.Visibility = Visibility.Collapsed;
+                if (AppleMusicLyricStripOutBaseText != null) AppleMusicLyricStripOutBaseText.Text = "";
+                if (AppleMusicLyricStripOutLitText != null)
+                {
+                    AppleMusicLyricStripOutLitText.Text = "";
+                    AppleMusicLyricStripOutLitText.Clip = null;
+                    AppleMusicLyricStripOutLitText.Visibility = Visibility.Collapsed;
+                }
+                if (AppleMusicLyricStripActiveLayer != null) AppleMusicLyricStripActiveLayer.Opacity = 1.0;
+                if (AppleMusicLyricStripActiveY != null) AppleMusicLyricStripActiveY.Y = 0.0;
+                try { sb.Stop(); } catch { }
+            };
+
+            _stripTransitionSb = sb;
+            sb.Begin();
+        }
+
+        private void StartAppleMusicLyricStripMarqueeIfNeeded()
+        {
+            if (_stripMarqueeSb != null || AppleMusicLyricStripCanvas == null || AppleMusicLyricStripTranslate == null) return;
+            if (_stripMeasuredWidth <= 0 && AppleMusicLyricStripBaseText != null)
+            {
+                AppleMusicLyricStripBaseText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _stripMeasuredWidth = AppleMusicLyricStripBaseText.DesiredSize.Width;
+            }
+            double canvasW = AppleMusicLyricStripCanvas.ActualWidth;
+            if (canvasW <= 0 && AppleMusicBottomCluster != null && AppleMusicBottomCluster.ActualWidth > 0)
+                canvasW = Math.Max(0, AppleMusicBottomCluster.ActualWidth - 40);
+
+            if (_stripMeasuredWidth > canvasW && canvasW > 0)
+            {
+                double overflow = _stripMeasuredWidth - canvasW + 16;
+                double durationSec = Math.Max(2.0, overflow / 34.0);
+                var move = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+                move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                {
+                    Value = 0,
+                    KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))
+                });
+                move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                {
+                    Value = -overflow,
+                    KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2 + durationSec))
+                });
+                move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                {
+                    Value = -overflow,
+                    KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5 + durationSec))
+                });
+                move.RepeatBehavior = Windows.UI.Xaml.Media.Animation.RepeatBehavior.Forever;
+                Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(move, AppleMusicLyricStripTranslate);
+                Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(move, "X");
+                _stripMarqueeSb = new Windows.UI.Xaml.Media.Animation.Storyboard();
+                _stripMarqueeSb.Children.Add(move);
+                _stripMarqueeSb.Begin();
             }
         }
 
@@ -2664,158 +2980,250 @@ namespace YTMusicWP
 
             bool hasSynced = currentLyrics != null && currentLyrics.Count > 0
                           && LyricsListView != null && LyricsListView.Visibility == Visibility.Visible;
+
+            StripKind newKind;
+            int newIdx;
+            string rawLineText = "";
+            LyricLine line = null;
+
             if (!hasSynced)
             {
-                if (_stripLastIndex != -99 || force)
-                {
-                    _stripLastIndex = -99;
-                    _stripLastText = null;
-                    _stripHasWords = false;
-                    _stripWordSpans.Clear();
-                    if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Collapsed;
-                    if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Visible;
-                    if (AppleMusicLyricStripBaseText != null) AppleMusicLyricStripBaseText.Text = "";
-                    if (AppleMusicLyricStripLitText != null)
-                    {
-                        AppleMusicLyricStripLitText.Text = "";
-                        AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
-                    }
-                    StopAppleMusicLyricStripMarquee();
-                }
-                return;
+                newKind = StripKind.None;
+                newIdx = -99;
             }
-
-            int idx = ResolveStripLyricIndex();
-            if (idx < 0 || currentLyrics[idx].IsInterlude)
+            else
             {
-                if (_stripLastIndex != -2 || force)
+                newIdx = ResolveStripLyricIndex();
+                if (newIdx < 0 || currentLyrics[newIdx].IsInterlude)
                 {
-                    _stripLastIndex = -2;
-                    _stripLastText = "";
-                    _stripHasWords = false;
-                    _stripWordSpans.Clear();
-                    StopAppleMusicLyricStripMarquee();
-                    if (AppleMusicLyricStripBaseText != null) AppleMusicLyricStripBaseText.Text = "";
-                    if (AppleMusicLyricStripLitText != null) AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
-                    if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Collapsed;
-                    if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Visible;
-                }
-                return;
-            }
-
-            var line = currentLyrics[idx];
-            string lineText = line.Text ?? "";
-            bool lineChanged = (idx != _stripLastIndex || _stripLastText != lineText || force);
-
-            if (lineChanged)
-            {
-                _stripLastIndex = idx;
-                _stripLastText = lineText;
-                _stripHasWords = line.HasWords;
-                _stripWordSpans.Clear();
-                StopAppleMusicLyricStripMarquee();
-
-                if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Collapsed;
-                if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Visible;
-
-                if (_stripHasWords && line.Words != null && line.Words.Count > 0)
-                {
-                    var sb = new System.Text.StringBuilder();
-                    TimeSpan prevEnd = line.Time;
-                    for (int i = 0; i < line.Words.Count; i++)
-                    {
-                        var w = line.Words[i];
-                        string wt = w.Text ?? "";
-                        int startChar = sb.Length;
-                        sb.Append(wt);
-
-                        TimeSpan ws = w.StartTime;
-                        TimeSpan we = w.EndTime > ws ? w.EndTime
-                                    : (i < line.Words.Count - 1 ? line.Words[i + 1].StartTime : ws + TimeSpan.FromMilliseconds(500));
-                        if (we <= ws) we = ws + TimeSpan.FromMilliseconds(150);
-
-                        _stripWordSpans.Add(new StripWordSpan
-                        {
-                            Start = ws,
-                            End = we,
-                            StartChar = startChar,
-                            Length = wt.Length
-                        });
-                        prevEnd = we;
-                    }
-                    lineText = sb.ToString();
-                    _stripTotalChars = Math.Max(1, lineText.Length);
-
-                    if (AppleMusicLyricStripBaseText != null)
-                    {
-                        AppleMusicLyricStripBaseText.Foreground = _stripUnsungBrush;
-                        AppleMusicLyricStripBaseText.Text = lineText;
-                    }
-                    if (AppleMusicLyricStripLitText != null)
-                    {
-                        AppleMusicLyricStripLitText.Foreground = _stripBrightBrush;
-                        AppleMusicLyricStripLitText.Text = lineText;
-                        AppleMusicLyricStripLitText.Visibility = Visibility.Visible;
-                    }
+                    newKind = StripKind.Waiting;
+                    newIdx = -2;
                 }
                 else
                 {
-                    _stripTotalChars = Math.Max(1, lineText.Length);
-                    if (AppleMusicLyricStripBaseText != null)
-                    {
-                        AppleMusicLyricStripBaseText.Foreground = _stripBrightBrush;
-                        AppleMusicLyricStripBaseText.Text = lineText;
-                    }
-                    if (AppleMusicLyricStripLitText != null)
-                    {
-                        AppleMusicLyricStripLitText.Text = "";
-                        AppleMusicLyricStripLitText.Clip = null;
-                        AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
-                    }
-                }
-
-                if (AppleMusicLyricStripBaseText != null && AppleMusicLyricStripCanvas != null)
-                {
-                    AppleMusicLyricStripBaseText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                    _stripMeasuredWidth = AppleMusicLyricStripBaseText.DesiredSize.Width;
-
-                    double canvasW = AppleMusicLyricStripCanvas.ActualWidth;
-                    if (canvasW <= 0 && AppleMusicBottomCluster != null && AppleMusicBottomCluster.ActualWidth > 0)
-                        canvasW = AppleMusicBottomCluster.ActualWidth;
-
-                    if (_stripMeasuredWidth > canvasW && canvasW > 0)
-                    {
-                        double overflow = _stripMeasuredWidth - canvasW + 16;
-                        double durationSec = Math.Max(2.0, overflow / 34.0);
-                        var move = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
-                        move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
-                        {
-                            Value = 0,
-                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))
-                        });
-                        move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
-                        {
-                            Value = -overflow,
-                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2 + durationSec))
-                        });
-                        move.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
-                        {
-                            Value = -overflow,
-                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5 + durationSec))
-                        });
-                        move.RepeatBehavior = Windows.UI.Xaml.Media.Animation.RepeatBehavior.Forever;
-                        Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(move, AppleMusicLyricStripTranslate);
-                        Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(move, "X");
-                        _stripMarqueeSb = new Windows.UI.Xaml.Media.Animation.Storyboard();
-                        _stripMarqueeSb.Children.Add(move);
-                        _stripMarqueeSb.Begin();
-                    }
+                    newKind = StripKind.Sung;
+                    line = currentLyrics[newIdx];
+                    rawLineText = line.Text ?? "";
                 }
             }
 
-            if (_stripHasWords && AppleMusicLyricStripLitText != null && _stripWordSpans.Count > 0)
+            bool isVisible = IsAppleMusicMainStripVisible();
+            bool contentChanged = (newKind != _stripKind)
+                               || (newKind == StripKind.Sung && (newIdx != _stripLastIndex || !string.Equals(_stripLastText, rawLineText, StringComparison.Ordinal)));
+
+            if (!isVisible)
             {
+                _stripWasVisibleOnScreen = false;
+                StopAppleMusicLyricStripTransition();
+                StopAppleMusicLyricStripMarquee();
+                if (contentChanged || force)
+                {
+                    ApplyStripContentImmediate(newKind, newIdx, rawLineText, line, effPos);
+                }
+                UpdateLyricsRenderHook();
+                return;
+            }
+
+            EnsureStripHostClip();
+            bool canAnimate = _stripWasVisibleOnScreen;
+            _stripWasVisibleOnScreen = true;
+
+            if (!contentChanged)
+            {
+                if (force)
+                {
+                    if (_stripTransitionSb == null)
+                    {
+                        if (AppleMusicLyricStripActiveLayer != null) AppleMusicLyricStripActiveLayer.Opacity = 1.0;
+                        if (AppleMusicLyricStripActiveY != null) AppleMusicLyricStripActiveY.Y = 0.0;
+                    }
+                    if (_stripKind == StripKind.Sung)
+                    {
+                        StartAppleMusicLyricStripMarqueeIfNeeded();
+                    }
+                }
+                if (_stripKind == StripKind.Sung && _stripHasWords && _stripWordSpans.Count > 0)
+                {
+                    UpdateAppleMusicLyricStripSweep(effPos);
+                }
+                return;
+            }
+
+            // Capture outgoing visual snapshot before mutating active slot
+            StripKind outKind = _stripKind;
+            string outText = _stripRenderedText;
+            bool outHadWords = _stripHasWords;
+            double outStartOpacity = AppleMusicLyricStripActiveLayer != null ? AppleMusicLyricStripActiveLayer.Opacity : 1.0;
+            double outStartY = AppleMusicLyricStripActiveY != null ? AppleMusicLyricStripActiveY.Y : 0.0;
+            double outMarqueeX = AppleMusicLyricStripTranslate != null ? AppleMusicLyricStripTranslate.X : 0.0;
+            Rect? outLitClipRect = (outHadWords && _stripLitClip != null) ? (Rect?)_stripLitClip.Rect : null;
+
+            StopAppleMusicLyricStripMarquee();
+            ApplyStripContentImmediate(newKind, newIdx, rawLineText, line, effPos);
+
+            if (canAnimate && (outKind != StripKind.None || newKind != StripKind.None))
+            {
+                StartAppleMusicLyricStripTransition(
+                    outKind, outText, outHadWords,
+                    outStartOpacity, outStartY, outMarqueeX, outLitClipRect,
+                    newKind != StripKind.None);
+            }
+            else
+            {
+                StopAppleMusicLyricStripTransition();
+            }
+
+            if (newKind == StripKind.Sung)
+            {
+                StartAppleMusicLyricStripMarqueeIfNeeded();
+            }
+            UpdateLyricsRenderHook();
+        }
+
+        private void ApplyStripContentImmediate(StripKind newKind, int newIdx, string rawLineText, LyricLine line, TimeSpan effPos)
+        {
+            _stripKind = newKind;
+            _stripLastIndex = newIdx;
+            _stripLastText = rawLineText;
+            _stripWordSpans.Clear();
+            _stripLastClipW = -1.0;
+
+            if (newKind == StripKind.None)
+            {
+                _stripRenderedText = "";
+                _stripHasWords = false;
+                _stripMeasuredWidth = 0;
+                if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Collapsed;
+                if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Visible;
+                if (AppleMusicLyricStripBaseText != null) AppleMusicLyricStripBaseText.Text = "";
+                if (AppleMusicLyricStripLitText != null)
+                {
+                    AppleMusicLyricStripLitText.Text = "";
+                    AppleMusicLyricStripLitText.Clip = null;
+                    AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
+                }
+                return;
+            }
+
+            if (newKind == StripKind.Waiting)
+            {
+                _stripRenderedText = "";
+                _stripHasWords = false;
+                _stripMeasuredWidth = 0;
+                if (AppleMusicLyricStripBaseText != null) AppleMusicLyricStripBaseText.Text = "";
+                if (AppleMusicLyricStripLitText != null)
+                {
+                    AppleMusicLyricStripLitText.Text = "";
+                    AppleMusicLyricStripLitText.Clip = null;
+                    AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
+                }
+                if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Collapsed;
+                if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Visible;
+                return;
+            }
+
+            _stripHasWords = line != null && line.HasWords && line.Words != null && line.Words.Count > 0;
+            if (AppleMusicWaitingDots != null) AppleMusicWaitingDots.Visibility = Visibility.Collapsed;
+            if (AppleMusicLyricStripCanvas != null) AppleMusicLyricStripCanvas.Visibility = Visibility.Visible;
+
+            if (_stripHasWords)
+            {
+                var sb = new System.Text.StringBuilder();
+                double prevRightPx = 0.0;
+                for (int i = 0; i < line.Words.Count; i++)
+                {
+                    var w = line.Words[i];
+                    string wt = w.Text ?? "";
+                    sb.Append(wt);
+
+                    string wTrim = wt.Trim();
+                    double leftPx = prevRightPx;
+                    double rightPx = prevRightPx;
+                    if (wTrim.Length > 0)
+                    {
+                        string prefixTrimmed = sb.ToString().TrimEnd();
+                        rightPx = MeasureStripTextWidth(prefixTrimmed);
+                        if (rightPx < prevRightPx) rightPx = prevRightPx;
+                        double wordW = MeasureStripTextWidth(wTrim);
+                        leftPx = rightPx - wordW;
+                        if (leftPx < prevRightPx && i > 0)
+                        {
+                            // Preserve monotonic left across whitespace; allow tiny kerning adjustments only when seamless
+                            if (wt.Length > 0 && wt[0] == ' ') leftPx = prevRightPx;
+                        }
+                        if (leftPx < 0.0) leftPx = 0.0;
+                        if (leftPx > rightPx) leftPx = rightPx;
+                        prevRightPx = rightPx;
+                    }
+
+                    TimeSpan ws = w.StartTime;
+                    TimeSpan we;
+                    if (w.EndTime > ws)
+                    {
+                        we = w.EndTime;
+                    }
+                    else if (i < line.Words.Count - 1)
+                    {
+                        we = line.Words[i + 1].StartTime;
+                    }
+                    else if (line.EndTime > ws && line.EndTime < TimeSpan.FromHours(1))
+                    {
+                        we = line.EndTime;
+                    }
+                    else
+                    {
+                        we = ws + TimeSpan.FromMilliseconds(Services.LyricsMotionMath.StripLastWordFallbackMs);
+                    }
+                    if (we <= ws) we = ws + TimeSpan.FromMilliseconds(150);
+
+                    _stripWordSpans.Add(new StripWordSpan
+                    {
+                        Start = ws,
+                        End = we,
+                        LeftPx = leftPx,
+                        RightPx = rightPx
+                    });
+                }
+
+                string joinedText = sb.ToString();
+                _stripRenderedText = joinedText;
+                _stripMeasuredWidth = MeasureStripTextWidth(joinedText.TrimEnd());
+                if (AppleMusicLyricStripBaseText != null)
+                {
+                    AppleMusicLyricStripBaseText.Foreground = _stripUnsungBrush;
+                    AppleMusicLyricStripBaseText.Text = joinedText;
+                    AppleMusicLyricStripBaseText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (AppleMusicLyricStripBaseText.DesiredSize.Width > _stripMeasuredWidth)
+                        _stripMeasuredWidth = AppleMusicLyricStripBaseText.DesiredSize.Width;
+                }
+                if (AppleMusicLyricStripLitText != null)
+                {
+                    AppleMusicLyricStripLitText.Foreground = _stripBrightBrush;
+                    AppleMusicLyricStripLitText.Text = joinedText;
+                    AppleMusicLyricStripLitText.Visibility = Visibility.Visible;
+                }
                 UpdateAppleMusicLyricStripSweep(effPos);
+            }
+            else
+            {
+                _stripRenderedText = rawLineText;
+                if (AppleMusicLyricStripBaseText != null)
+                {
+                    AppleMusicLyricStripBaseText.Foreground = _stripBrightBrush;
+                    AppleMusicLyricStripBaseText.Text = rawLineText;
+                    AppleMusicLyricStripBaseText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    _stripMeasuredWidth = AppleMusicLyricStripBaseText.DesiredSize.Width;
+                }
+                else
+                {
+                    _stripMeasuredWidth = 0;
+                }
+                if (AppleMusicLyricStripLitText != null)
+                {
+                    AppleMusicLyricStripLitText.Text = "";
+                    AppleMusicLyricStripLitText.Clip = null;
+                    AppleMusicLyricStripLitText.Visibility = Visibility.Collapsed;
+                }
             }
         }
 
@@ -2832,23 +3240,24 @@ namespace YTMusicWP
                 else break;
             }
 
-            double charFrac;
+            double rawPx;
             if (activeIdx < 0)
             {
-                charFrac = 0.0;
+                rawPx = 0.0;
             }
             else
             {
                 var cur = _stripWordSpans[activeIdx];
-                double durMs = Math.Max(1.0, (cur.End - cur.Start).TotalMilliseconds);
-                double wordProg = (effPos - cur.Start).TotalMilliseconds / durMs;
-                if (wordProg < 0.0) wordProg = 0.0;
-                if (wordProg > 1.0) wordProg = 1.0;
-                charFrac = (cur.StartChar + cur.Length * wordProg) / Math.Max(1, _stripTotalChars);
-                if (charFrac > 1.0) charFrac = 1.0;
+                double durMs = (cur.End - cur.Start).TotalMilliseconds;
+                double elapsedMs = (effPos - cur.Start).TotalMilliseconds;
+                rawPx = Services.LyricsMotionMath.ComputeStripWordSweepPx(cur.LeftPx, cur.RightPx, elapsedMs, durMs);
             }
 
-            double clipW = Math.Max(0.0, width * charFrac);
+            double scale = (_stripMeasuredWidth > 0 && width > 0) ? (width / _stripMeasuredWidth) : 1.0;
+            double clipW = Math.Min(width, Math.Max(0.0, rawPx * scale));
+            if (_stripLitClip != null && Math.Abs(clipW - _stripLastClipW) < 0.2) return;
+            _stripLastClipW = clipW;
+
             if (_stripLitClip == null)
             {
                 _stripLitClip = new RectangleGeometry();
@@ -2856,8 +3265,6 @@ namespace YTMusicWP
             }
             _stripLitClip.Rect = new Rect(0, 0, clipW, 32);
         }
-
-        private RectangleGeometry _stripLitClip;
 
         // ── Apple Music Spring Scroll, Per-Row Stagger & 400 ms Focus Transitions (SimpMusic Parity) ──
 
@@ -2897,7 +3304,7 @@ namespace YTMusicWP
 
         private void UpdateLyricsRenderHook()
         {
-            bool need = _staggerActive || _focusTransitions.Count > 0;
+            bool need = _staggerActive || _focusTransitions.Count > 0 || IsStripFrameSweepActive();
             if (need && !_lyricsRenderHooked)
             {
                 _lyricsRenderHooked = true;
@@ -3151,7 +3558,17 @@ namespace YTMusicWP
                 }
             }
 
-            // 2. Unified SimpMusic Spring Scroll + Per-Row Stagger
+            // 2. 60fps Apple Music Lyric Strip word-sweep on non-low-memory devices
+            if (IsStripFrameSweepActive())
+            {
+                TimeSpan stripPos;
+                if (TryGetStripClockPosition(out stripPos))
+                {
+                    UpdateAppleMusicLyricStripSweep(ApplyLyricsOffset(stripPos));
+                }
+            }
+
+            // 3. Unified SimpMusic Spring Scroll + Per-Row Stagger
             if (_staggerActive)
             {
                 if (_staggerScrollViewer == null || _staggerListView == null ||

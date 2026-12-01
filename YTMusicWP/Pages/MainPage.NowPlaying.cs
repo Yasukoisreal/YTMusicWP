@@ -38,7 +38,7 @@ namespace YTMusicWP
             {
                 // Captured: the song can change (or currentTrack become null) while the token loads
                 var track = currentTrack;
-                if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
+                if (track == null || string.IsNullOrEmpty(track.VideoId) || track.VideoId.StartsWith("LOCAL:")) return;
                 NowPlayingMenuDialog.Hide();
 
                 string token = await GetAccessTokenAsync();
@@ -69,7 +69,7 @@ namespace YTMusicWP
             try
             {
                 var track = currentTrack;
-                if (track == null || track.VideoId.StartsWith("LOCAL:")) return;
+                if (track == null || string.IsNullOrEmpty(track.VideoId) || track.VideoId.StartsWith("LOCAL:")) return;
                 NowPlayingMenuDialog.Hide();
 
                 string token = await GetAccessTokenAsync();
@@ -193,6 +193,10 @@ namespace YTMusicWP
             if (SearchBox != null) SearchBox.IsTabStop = false;
             
             StopTitleMarquee();
+            StopAppleMusicLyricStripTransition();
+            StopAppleMusicLyricStripMarquee();
+            StopAppleMusicOutputFade();
+            _stripWasVisibleOnScreen = false;
             if (_miniLyricMarqueeStoryboard != null)
             {
                 _miniLyricMarqueeStoryboard.Stop();
@@ -370,7 +374,9 @@ namespace YTMusicWP
                 }
                 else
                 {
+                    StopAppleMusicLyricStripTransition();
                     StopAppleMusicLyricStripMarquee();
+                    _stripWasVisibleOnScreen = false;
                 }
             }
             if (idx != 1)
@@ -1116,13 +1122,21 @@ namespace YTMusicWP
             if (!_isAppleMusicStyle)
             {
                 StopLyricsStagger();
+                StopAppleMusicLyricStripTransition();
                 StopAppleMusicLyricStripMarquee();
+                StopAppleMusicOutputFade();
+                _stripWasVisibleOnScreen = false;
             }
-            else if (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0)
+            else
             {
-                TimeSpan stripPos = TimeSpan.Zero;
-                try { if (_appMediaPlayer != null) stripPos = _appMediaPlayer.Position; } catch { }
-                UpdateAppleMusicLyricStrip(ApplyLyricsOffset(stripPos), force: true);
+                EnsureAudioOutputHooks();
+                RefreshAppleMusicOutputLabelAsync();
+                if (NowPlayingPivot == null || NowPlayingPivot.SelectedIndex == 0)
+                {
+                    TimeSpan stripPos = TimeSpan.Zero;
+                    try { if (_appMediaPlayer != null) stripPos = _appMediaPlayer.Position; } catch { }
+                    UpdateAppleMusicLyricStrip(ApplyLyricsOffset(stripPos), force: true);
+                }
             }
             UpdateLyricsFadeColors(_currentGradientColor);
             UpdateLyricsVisualState();
@@ -1188,6 +1202,281 @@ namespace YTMusicWP
         private void DockListenTogether_Tapped(object sender, TappedRoutedEventArgs e)
         {
             OpenListenTogetherView();
+        }
+
+        private void AppleMusicDockHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (AppleMusicDockHost == null || e.NewSize.Width <= 0) return;
+
+            // SimpMusic AppleMusicShared.kt AppleMusicActionRow: segmentWidth in [36..64], edgeInset = (maxWidth - content) / 4
+            const double dockBtnSize = 40.0;
+            const double dividersWidth = 2.0;
+            const double minGapBudget = 16.0;
+            double maxW = e.NewSize.Width;
+            double segW = Math.Max(36.0, Math.Min(64.0, Math.Floor((maxW - dockBtnSize * 2.0 - dividersWidth - minGapBudget) / 3.0)));
+            double contentW = dockBtnSize * 2.0 + segW * 3.0 + dividersWidth;
+            double edgeInset = Math.Max(0.0, Math.Round((maxW - contentW) / 4.0, 1));
+
+            if (DockCastBtn != null && Math.Abs(DockCastBtn.Width - segW) > 0.2) DockCastBtn.Width = segW;
+            if (DockListenTogetherBtn != null && Math.Abs(DockListenTogetherBtn.Width - segW) > 0.2) DockListenTogetherBtn.Width = segW;
+            if (DockCommentsBtn != null && Math.Abs(DockCommentsBtn.Width - segW) > 0.2) DockCommentsBtn.Width = segW;
+
+            var targetPad = new Thickness(edgeInset, 0, edgeInset, 0);
+            if (AppleMusicDockHost.Padding != targetPad)
+            {
+                AppleMusicDockHost.Padding = targetPad;
+            }
+        }
+
+        // ── Audio Output Caption (Option 1: MediaDevice / AudioRoutingManager / FriendlyName) ──
+        private bool _audioOutputHooksAttached = false;
+        private int _outputDetectSeq = 0;
+        private int _outputFadeGen = 0;
+        private Storyboard _outputFadeSb;
+        private Windows.Phone.Media.Devices.AudioRoutingManager _routingManager;
+
+        private void EnsureAudioOutputHooks()
+        {
+            if (_audioOutputHooksAttached) return;
+            _audioOutputHooksAttached = true;
+            try
+            {
+                Windows.Media.Devices.MediaDevice.DefaultAudioRenderDeviceChanged += MediaDevice_DefaultAudioRenderDeviceChanged;
+            }
+            catch { }
+            try
+            {
+                _routingManager = Windows.Phone.Media.Devices.AudioRoutingManager.GetDefault();
+                if (_routingManager != null)
+                {
+                    _routingManager.AudioEndpointChanged += RoutingManager_AudioEndpointChanged;
+                }
+            }
+            catch { _routingManager = null; }
+        }
+
+        private void MediaDevice_DefaultAudioRenderDeviceChanged(object sender, Windows.Media.Devices.DefaultAudioRenderDeviceChangedEventArgs args)
+        {
+            var ignored = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            {
+                if (_isAppleMusicStyle && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
+                {
+                    RefreshAppleMusicOutputLabelAsync();
+                }
+            });
+        }
+
+        private void RoutingManager_AudioEndpointChanged(Windows.Phone.Media.Devices.AudioRoutingManager sender, object args)
+        {
+            var ignored = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            {
+                if (_isAppleMusicStyle && NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
+                {
+                    RefreshAppleMusicOutputLabelAsync();
+                }
+            });
+        }
+
+        private static string GetLocalDeviceSpeakerLabel()
+        {
+            try
+            {
+                var eas = new Windows.Security.ExchangeActiveSyncProvisioning.EasClientDeviceInformation();
+                if (!string.IsNullOrWhiteSpace(eas.FriendlyName) &&
+                    !string.Equals(eas.FriendlyName.Trim(), "Windows Phone", StringComparison.OrdinalIgnoreCase))
+                {
+                    return eas.FriendlyName.Trim();
+                }
+            }
+            catch { }
+            return Services.Loc.T("Output_PhoneSpeaker", "Phone speaker");
+        }
+
+        private static bool IsGenericAudioDeviceName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return true;
+            string lower = name.Trim().ToLowerInvariant();
+            return lower == "speaker" || lower == "speakers"
+                || lower == "phone" || lower == "phone speaker"
+                || lower == "audio endpoint" || lower == "default"
+                || lower == "bluetooth" || lower == "bluetooth audio"
+                || lower == "headphone" || lower == "headphones"
+                || lower == "headset";
+        }
+
+        private async void RefreshAppleMusicOutputLabelAsync()
+        {
+            if (!_isAppleMusicStyle || AppleMusicOutputText == null) return;
+            int seq = ++_outputDetectSeq;
+
+            try
+            {
+                string endpointName = null;
+                try
+                {
+                    string renderId = Windows.Media.Devices.MediaDevice.GetDefaultAudioRenderId(Windows.Media.Devices.AudioDeviceRole.Default);
+                    if (!string.IsNullOrEmpty(renderId))
+                    {
+                        var info = await Windows.Devices.Enumeration.DeviceInformation.CreateFromIdAsync(renderId);
+                        if (seq != _outputDetectSeq) return;
+                        if (info != null && !string.IsNullOrWhiteSpace(info.Name))
+                        {
+                            endpointName = info.Name.Trim();
+                        }
+                    }
+                }
+                catch { }
+
+                if (seq != _outputDetectSeq) return;
+
+                string label = null;
+                bool handledByRouting = false;
+                try
+                {
+                    var mgr = _routingManager ?? Windows.Phone.Media.Devices.AudioRoutingManager.GetDefault();
+                    if (mgr != null)
+                    {
+                        var ep = mgr.GetAudioEndpoint();
+                        if (ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.Bluetooth ||
+                            ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.BluetoothWithNoiseAndEchoCancellation ||
+                            ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.BluetoothPreferred)
+                        {
+                            label = !IsGenericAudioDeviceName(endpointName)
+                                ? endpointName
+                                : Services.Loc.T("Output_Bluetooth", "Bluetooth audio");
+                            handledByRouting = true;
+                        }
+                        else if (ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.WiredHeadset ||
+                                 ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.WiredHeadsetSpeakerOnly)
+                        {
+                            label = Services.Loc.T("Output_WiredHeadset", "Wired headphones");
+                            handledByRouting = true;
+                        }
+                        else if (ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.Speakerphone ||
+                                 ep == Windows.Phone.Media.Devices.AudioRoutingEndpoint.Earpiece)
+                        {
+                            label = GetLocalDeviceSpeakerLabel();
+                            handledByRouting = true;
+                        }
+                    }
+                }
+                catch { }
+
+                if (!handledByRouting)
+                {
+                    if (!string.IsNullOrEmpty(endpointName))
+                    {
+                        string lower = endpointName.ToLowerInvariant();
+                        if (lower.Contains("bluetooth") || lower.Contains("hands-free") || lower.Contains("a2dp"))
+                        {
+                            label = !IsGenericAudioDeviceName(endpointName)
+                                ? endpointName
+                                : Services.Loc.T("Output_Bluetooth", "Bluetooth audio");
+                        }
+                        else if (lower.Contains("headphone") || lower.Contains("headset"))
+                        {
+                            label = Services.Loc.T("Output_WiredHeadset", "Wired headphones");
+                        }
+                        else
+                        {
+                            label = GetLocalDeviceSpeakerLabel();
+                        }
+                    }
+                    else
+                    {
+                        label = GetLocalDeviceSpeakerLabel();
+                    }
+                }
+
+                SetAppleMusicOutputText(label);
+            }
+            catch { }
+        }
+
+        private void StopAppleMusicOutputFade()
+        {
+            _outputFadeGen++;
+            if (_outputFadeSb != null)
+            {
+                try { _outputFadeSb.Stop(); } catch { }
+                _outputFadeSb = null;
+            }
+            if (AppleMusicOutputText != null)
+            {
+                AppleMusicOutputText.Opacity = 1.0;
+            }
+        }
+
+        private void SetAppleMusicOutputText(string label)
+        {
+            if (AppleMusicOutputText == null) return;
+            string next = label ?? "";
+            string prev = AppleMusicOutputText.Text ?? "";
+            if (string.Equals(prev, next, StringComparison.Ordinal)) return;
+
+            bool shouldFade = !string.IsNullOrEmpty(prev)
+                           && NowPlayingView != null
+                           && NowPlayingView.Visibility == Visibility.Visible
+                           && _isAppleMusicStyle;
+            if (!shouldFade)
+            {
+                StopAppleMusicOutputFade();
+                AppleMusicOutputText.Text = next;
+                return;
+            }
+
+            _outputFadeGen++;
+            int gen = _outputFadeGen;
+            if (_outputFadeSb != null)
+            {
+                try { _outputFadeSb.Stop(); } catch { }
+                _outputFadeSb = null;
+            }
+
+            var fadeOut = new DoubleAnimation
+            {
+                From = AppleMusicOutputText.Opacity,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(150),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            };
+            Storyboard.SetTarget(fadeOut, AppleMusicOutputText);
+            Storyboard.SetTargetProperty(fadeOut, "Opacity");
+
+            var sbOut = new Storyboard();
+            sbOut.Children.Add(fadeOut);
+            sbOut.Completed += (s, e) =>
+            {
+                if (gen != _outputFadeGen || AppleMusicOutputText == null) return;
+                try { sbOut.Stop(); } catch { }
+                AppleMusicOutputText.Opacity = 0.0;
+                AppleMusicOutputText.Text = next;
+
+                var fadeIn = new DoubleAnimation
+                {
+                    From = 0.0,
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(150),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                Storyboard.SetTarget(fadeIn, AppleMusicOutputText);
+                Storyboard.SetTargetProperty(fadeIn, "Opacity");
+
+                var sbIn = new Storyboard();
+                sbIn.Children.Add(fadeIn);
+                sbIn.Completed += (s2, e2) =>
+                {
+                    if (gen != _outputFadeGen || AppleMusicOutputText == null) return;
+                    _outputFadeSb = null;
+                    AppleMusicOutputText.Opacity = 1.0;
+                    try { sbIn.Stop(); } catch { }
+                };
+                _outputFadeSb = sbIn;
+                sbIn.Begin();
+            };
+
+            _outputFadeSb = sbOut;
+            sbOut.Begin();
         }
 
         private static readonly SolidColorBrush _dockInactiveBg = new SolidColorBrush(Windows.UI.Colors.Transparent);

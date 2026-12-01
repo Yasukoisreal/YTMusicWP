@@ -1093,9 +1093,16 @@ namespace YTMusicWP
                         if (!isLyricsUIVisible && !isMainScreenVisible) return;
 
                         TimeSpan effPos = ApplyLyricsOffset(pos);
-                        if (isMainScreenVisible && _isAppleMusicStyle)
+                        if (isMainScreenVisible)
                         {
-                            UpdateAppleMusicLyricStrip(effPos);
+                            if (_isAppleMusicStyle)
+                            {
+                                UpdateAppleMusicLyricStrip(effPos);
+                            }
+                            if (CanvasIdleOverlay != null && CanvasIdleOverlay.Visibility == Visibility.Visible)
+                            {
+                                SyncCanvasIdleLyric();
+                            }
                         }
 
                         int newIndex = FindLyricIndexAt(effPos);
@@ -2913,6 +2920,7 @@ namespace YTMusicWP
                 {
                     UpdateMiniLyric(currentLyrics[MiniLyricIndex()].Text, force: true);
                 }
+                SyncCanvasIdleLyric();
             }
             else
             {
@@ -2921,7 +2929,9 @@ namespace YTMusicWP
                     _miniLyricMarqueeStoryboard.Stop();
                     _miniLyricMarqueeStoryboard = null;
                 }
+                StopAppleMusicLyricStripTransition();
                 StopAppleMusicLyricStripMarquee();
+                _stripWasVisibleOnScreen = false;
             }
         }
 

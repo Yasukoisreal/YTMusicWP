@@ -15,6 +15,9 @@ namespace YTMusicWP.Services
         public const double SpringSettleMs = 680.0;
         public const double StaggerStepMs = 50.0;
         public const double FocusTransitionMs = 400.0;
+        public const double StripLineChangeMs = 340.0;
+        public const double StripSlideFraction = 0.35;
+        public const double StripLastWordFallbackMs = 600.0;
 
         // Precomputed analytical constants for underdamped second-order unit step response (zeta = 0.9, k = 180)
         private static readonly double Omega0 = Math.Sqrt(SpringStiffness);
@@ -75,6 +78,23 @@ namespace YTMusicWP.Services
         public static double Lerp(double from, double to, double t)
         {
             return from + (to - from) * t;
+        }
+
+        public static double ComputeStripSlideOffsetPx(double hostHeight)
+        {
+            if (hostHeight <= 0.0) return 0.0;
+            return Math.Round(hostHeight * StripSlideFraction, 2);
+        }
+
+        public static double ComputeStripWordSweepPx(double leftPx, double rightPx, double elapsedMs, double durationMs)
+        {
+            if (rightPx <= leftPx) return leftPx > 0.0 ? leftPx : 0.0;
+            double dur = durationMs > 1.0 ? durationMs : 1.0;
+            double progress = elapsedMs / dur;
+            if (progress < 0.0) progress = 0.0;
+            if (progress > 1.0) progress = 1.0;
+            double x = leftPx + (rightPx - leftPx) * progress;
+            return x > 0.0 ? x : 0.0;
         }
     }
 }

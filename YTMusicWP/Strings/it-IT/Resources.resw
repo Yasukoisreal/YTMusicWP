@@ -1147,4 +1147,13 @@ Controlla la connessione e riprova.</value>
   <data name="Toast_FailedMoveTrack" xml:space="preserve">
     <value>Impossibile riordinare il brano</value>
   </data>
+  <data name="Output_PhoneSpeaker" xml:space="preserve">
+    <value>Altoparlante</value>
+  </data>
+  <data name="Output_WiredHeadset" xml:space="preserve">
+    <value>Cuffie cablate</value>
+  </data>
+  <data name="Output_Bluetooth" xml:space="preserve">
+    <value>Audio Bluetooth</value>
+  </data>
 </root>

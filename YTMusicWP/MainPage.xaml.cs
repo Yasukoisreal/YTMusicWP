@@ -644,6 +644,10 @@ namespace YTMusicWP
                     bool npVisible = (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible)
                                    || (FullscreenLyricsView != null && FullscreenLyricsView.Visibility == Visibility.Visible);
                     UpdateStatusBarColor(npVisible, animate: false);
+                    if (NowPlayingView != null && NowPlayingView.Visibility == Visibility.Visible && _isAppleMusicStyle)
+                    {
+                        RefreshAppleMusicOutputLabelAsync();
+                    }
 
                     if (YTMusicWP.Services.ListenTogether.ListenTogetherManager.Instance.InRoom)
                     {

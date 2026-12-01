@@ -1357,4 +1357,13 @@ Swipe up for the next one.</value>
   <data name="Toast_FailedMoveTrack" xml:space="preserve">
     <value>Failed to reorder track</value>
   </data>
+  <data name="Output_PhoneSpeaker" xml:space="preserve">
+    <value>Phone speaker</value>
+  </data>
+  <data name="Output_WiredHeadset" xml:space="preserve">
+    <value>Wired headphones</value>
+  </data>
+  <data name="Output_Bluetooth" xml:space="preserve">
+    <value>Bluetooth audio</value>
+  </data>
 </root>

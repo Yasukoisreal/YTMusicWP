@@ -1147,4 +1147,13 @@ Hãy kiểm tra kết nối rồi thử lại.</value>
   <data name="Toast_FailedMoveTrack" xml:space="preserve">
     <value>Không thể đổi vị trí bài hát</value>
   </data>
+  <data name="Output_PhoneSpeaker" xml:space="preserve">
+    <value>Loa điện thoại</value>
+  </data>
+  <data name="Output_WiredHeadset" xml:space="preserve">
+    <value>Tai nghe có dây</value>
+  </data>
+  <data name="Output_Bluetooth" xml:space="preserve">
+    <value>Âm thanh Bluetooth</value>
+  </data>
 </root>
