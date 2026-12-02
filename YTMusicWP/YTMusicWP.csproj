@@ -121,6 +121,9 @@
     <Compile Include="Controls\LibraryView.xaml.cs">
       <DependentUpon>LibraryView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\MixForYouView.xaml.cs">
+      <DependentUpon>MixForYouView.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\ListenTogetherPanel.xaml.cs">
       <DependentUpon>ListenTogetherPanel.xaml</DependentUpon>
     </Compile>
@@ -135,6 +138,9 @@
     </Compile>
     <Compile Include="Controls\CommentsSheet.xaml.cs">
       <DependentUpon>CommentsSheet.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\UpdateDialog.xaml.cs">
+      <DependentUpon>UpdateDialog.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\MainPage.Playback.cs" />
     <Compile Include="Pages\MainPage.Search.cs" />
@@ -178,6 +184,7 @@
     <Compile Include="Services\MemoryHelper.cs" />
     <Compile Include="Services\MotionHelper.cs" />
     <Compile Include="Services\LyricsMotionMath.cs" />
+    <Compile Include="Services\MixForYouRules.cs" />
     <Compile Include="Services\AccountStore.cs" />
     <Compile Include="Services\AnimatedArtworkService.cs" />
     <Compile Include="Services\SpotifyCanvas\BouncyCastleTlsHttpClient.cs" />
@@ -224,6 +231,8 @@
     <Compile Include="Models\MoodCategoryItem.cs" />
     <Compile Include="Services\LocaleSupport.cs" />
     <Compile Include="Services\Loc.cs" />
+    <Compile Include="Services\AppUpdateRules.cs" />
+    <Compile Include="Services\AppUpdateService.cs" />
   </ItemGroup>
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">
@@ -310,6 +319,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\MixForYouView.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Controls\ListenTogetherPanel.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -327,6 +340,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="Controls\CommentsSheet.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Controls\UpdateDialog.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

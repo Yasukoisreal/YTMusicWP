@@ -314,6 +314,9 @@ namespace YTMusicWP.Services.SpotifyCanvas
             long durationMs = ParseDurationMs(track.Duration);
             if (durationMs <= 0 && fallbackDurationMs > 0) durationMs = fallbackDurationMs;
 
+            bool fetchedCanonical = false;
+            Tuple<string, string> canonicalMeta = null;
+
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 if (attempt > 0)
@@ -328,6 +331,55 @@ namespace YTMusicWP.Services.SpotifyCanvas
                     string spotifyTrackId = await SearchSpotifyTrackIdAsync(
                         query, rawTitle, artists, durationMs, tokens.Item1, tokens.Item2, ct,
                         n => candCount = n).ConfigureAwait(false);
+
+                    // When YouTube UI/content language is not English (e.g. vi, it), YouTube can localize or
+                    // auto-translate parts of the title. Fall back once to YouTube's hl=en title/author.
+                    if (string.IsNullOrEmpty(spotifyTrackId) && !IsEnglishContentLanguage())
+                    {
+                        if (!fetchedCanonical)
+                        {
+                            fetchedCanonical = true;
+                            canonicalMeta = await InnerTubeClient.GetCanonicalVideoTitleAndAuthorAsync(track.VideoId, ct).ConfigureAwait(false);
+                        }
+
+                        if (canonicalMeta != null && !string.IsNullOrEmpty(canonicalMeta.Item1))
+                        {
+                            string enTitle = canonicalMeta.Item1;
+                            string enAuthor = canonicalMeta.Item2 ?? string.Empty;
+                            IList<string> combinedArtists = MergeArtistLists(artists, SpotifyTrackMatcher.SplitArtists(enAuthor));
+
+                            string primaryArtistHint = !string.IsNullOrEmpty(track.ChannelName) ? track.ChannelName : enAuthor;
+                            string enQuery = SpotifyTrackMatcher.BuildSearchQuery(enTitle, primaryArtistHint);
+                            int enCandCount = 0;
+
+                            if (!string.IsNullOrEmpty(enQuery)
+                                && (!string.Equals(enQuery, query, StringComparison.OrdinalIgnoreCase)
+                                    || !string.Equals(enTitle, rawTitle, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                spotifyTrackId = await SearchSpotifyTrackIdAsync(
+                                    enQuery, enTitle, combinedArtists, durationMs, tokens.Item1, tokens.Item2, ct,
+                                    n => enCandCount = n).ConfigureAwait(false);
+                                if (!string.IsNullOrEmpty(spotifyTrackId))
+                                    candCount = enCandCount;
+                            }
+
+                            if (string.IsNullOrEmpty(spotifyTrackId) && !string.IsNullOrEmpty(enAuthor))
+                            {
+                                string enAuthorQuery = SpotifyTrackMatcher.BuildSearchQuery(enTitle, enAuthor);
+                                if (!string.IsNullOrEmpty(enAuthorQuery)
+                                    && !string.Equals(enAuthorQuery, query, StringComparison.OrdinalIgnoreCase)
+                                    && !string.Equals(enAuthorQuery, enQuery, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    spotifyTrackId = await SearchSpotifyTrackIdAsync(
+                                        enAuthorQuery, enTitle, combinedArtists, durationMs, tokens.Item1, tokens.Item2, ct,
+                                        n => enCandCount = n).ConfigureAwait(false);
+                                    if (!string.IsNullOrEmpty(spotifyTrackId))
+                                        candCount = enCandCount;
+                                }
+                            }
+                        }
+                    }
+
                     if (string.IsNullOrEmpty(spotifyTrackId))
                     {
                         LastStatus = "No Spotify match (dur=" + durationMs + "ms, n=" + candCount + "): " + rawTitle;
@@ -348,6 +400,37 @@ namespace YTMusicWP.Services.SpotifyCanvas
             }
 
             return null;
+        }
+
+        private static bool IsEnglishContentLanguage()
+        {
+            return string.Equals(
+                LocaleSupport.PrimarySubtag(InnerTubeClient.CurrentLanguage),
+                LocaleSupport.English,
+                StringComparison.Ordinal);
+        }
+
+        private static IList<string> MergeArtistLists(IList<string> primary, IList<string> secondary)
+        {
+            var merged = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (primary != null)
+            {
+                for (int i = 0; i < primary.Count; i++)
+                {
+                    string a = primary[i];
+                    if (!string.IsNullOrWhiteSpace(a) && seen.Add(a)) merged.Add(a);
+                }
+            }
+            if (secondary != null)
+            {
+                for (int i = 0; i < secondary.Count; i++)
+                {
+                    string a = secondary[i];
+                    if (!string.IsNullOrWhiteSpace(a) && seen.Add(a)) merged.Add(a);
+                }
+            }
+            return merged;
         }
 
         private static async Task<Tuple<string, string>> EnsureTokensAsync(string spDc, CancellationToken ct)

@@ -105,9 +105,15 @@ namespace YTMusicWP
         {
             _youtubeUserPlaylists.Clear();
             _youtubeSubscriptions.Clear();
+            _mixedForYouItems.Clear();
+            _mixLastFetchedAt = DateTime.MinValue;
+            _mixLoadSeq++;
+            if (MixForYouPanel != null) MixForYouPanel.Clear();
             favoriteTracks.Clear();
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_playlists_cache.json"); await f.DeleteAsync(); } catch { }
+            try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_mixes_cache.json"); await f.DeleteAsync(); } catch { }
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_subs_cache.json"); await f.DeleteAsync(); } catch { }
+            UpdateMixTabVisibility();
             RefreshLibraryList();
         }
 

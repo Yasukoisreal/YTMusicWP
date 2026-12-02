@@ -844,26 +844,15 @@ namespace YTMusicWP
         {
             if (args.ItemContainer == null) return;
 
-            bool keepStagger = false;
             if (_isAppleMusicStyle)
             {
                 var stScale = args.ItemContainer.RenderTransform as Windows.UI.Xaml.Media.ScaleTransform;
                 if (stScale != null) args.ItemContainer.RenderTransform = null;
 
-                keepStagger = _staggerActive && object.ReferenceEquals(sender, _staggerListView)
-                    && !args.InRecycleQueue
-                    && args.ItemIndex > _staggerOldIndex
-                    && currentLyrics != null && args.ItemIndex < currentLyrics.Count
-                    && currentLyrics[args.ItemIndex].LineVisibility == Visibility.Visible;
-
-                if (!keepStagger)
+                var stTrans = args.ItemContainer.RenderTransform as Windows.UI.Xaml.Media.TranslateTransform;
+                if (stTrans != null)
                 {
-                    var stTrans = args.ItemContainer.RenderTransform as Windows.UI.Xaml.Media.TranslateTransform;
-                    if (stTrans != null)
-                    {
-                        DetachStaggerContainer(args.ItemContainer, stTrans);
-                        if (stTrans.Y != 0) stTrans.Y = 0;
-                    }
+                    DetachStaggerContainer(args.ItemContainer, stTrans);
                 }
                 args.ItemContainer.Opacity = 1.0;
             }
@@ -880,11 +869,6 @@ namespace YTMusicWP
 
             SyncRecycledContainerVisibility(args);
             ReleaseLyricEffectsInContainer(args.ItemContainer, args.ItemIndex, false);
-
-            if (keepStagger)
-            {
-                RegisterStaggerContainer(args.ItemContainer, args.ItemIndex);
-            }
 
             // Dòng không có overlay đang sống → trả chữ gốc. Dòng đang hát do bộ quản lý overlay dựng ở tick kế tiếp.
             var sharpText = FindChildByName(args.ItemContainer, "LyricSharpText") as TextBlock;
@@ -1047,6 +1031,7 @@ namespace YTMusicWP
             // Dấu chấm dạo nhạc: chỉ hiện đúng lúc tới đoạn đó, còn lại thu gọn hẳn.
             // Phải ẩn cả ListViewItem (container) vì container mặc định vẫn giữ chiều cao khi nội dung bị ẩn.
             bool regularChanged = false, fsChanged = false;
+            bool isFsOpen = FullscreenLyricsView != null && FullscreenLyricsView.Visibility == Visibility.Visible;
             for (int i = 0; i < currentLyrics.Count; i++)
             {
                 if (currentLyrics[i].IsInterlude)
@@ -1054,14 +1039,14 @@ namespace YTMusicWP
                     var vis = (i == currentLyricIndex) ? Visibility.Visible : Visibility.Collapsed;
                     currentLyrics[i].LineVisibility = vis;
                     regularChanged |= SetLyricContainerVisibility(LyricsListView, i, vis);
-                    fsChanged |= SetLyricContainerVisibility(FullscreenLyricsListView, i, vis);
+                    if (isFsOpen) fsChanged |= SetLyricContainerVisibility(FullscreenLyricsListView, i, vis);
                 }
             }
             // Tính lại layout ngay: auto-scroll căn giữa và phép đo vị trí từ/chấm ngay sau đó cần kích thước mới
             try
             {
                 if (regularChanged && LyricsListView != null) LyricsListView.UpdateLayout();
-                if (fsChanged && FullscreenLyricsListView != null && FullscreenLyricsView != null && FullscreenLyricsView.Visibility == Visibility.Visible)
+                if (fsChanged && FullscreenLyricsListView != null && isFsOpen)
                     FullscreenLyricsListView.UpdateLayout();
             }
             catch { }
@@ -1079,25 +1064,23 @@ namespace YTMusicWP
                 else
                 {
                     _focusAnimStartUtc = DateTime.UtcNow;
+                    _lastFocusStepUtc = DateTime.MinValue;
                 }
 
                 for (int i = 0; i < currentLyrics.Count; i++)
                 {
                     double targetCoreOp;
-                    double targetNearBlur;
-                    double targetFarBlur;
+                    double targetBlurOp;
 
                     if (currentLyricIndex < 0)
                     {
                         targetCoreOp = LineOpacity(currentLyrics[i], 0.50);
-                        targetNearBlur = 0.0;
-                        targetFarBlur = 0.0;
+                        targetBlurOp = 0.0;
                     }
                     else if (IsLyricLineLit(i))
                     {
                         targetCoreOp = LineOpacity(currentLyrics[i], 1.0);
-                        targetNearBlur = 0.0;
-                        targetFarBlur = 0.0;
+                        targetBlurOp = 0.0;
                     }
                     else
                     {
@@ -1108,64 +1091,56 @@ namespace YTMusicWP
                         {
                             if (!isPast)
                             {
-                                // Next line: soft glow with visible dispersion (~0.58 total visual weight)
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.16);
-                                targetNearBlur = 0.070;
-                                targetFarBlur = 0.035;
+                                targetBlurOp = 0.42;
                             }
                             else
                             {
-                                // Just-sung line (~0.42 total visual weight)
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.12);
-                                targetNearBlur = 0.050;
-                                targetFarBlur = 0.025;
+                                targetBlurOp = 0.32;
                             }
                         }
                         else if (dist == 2)
                         {
                             if (!isPast)
                             {
-                                // 2 lines away: foggy background dispersion (~0.38 total visual weight)
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.08);
-                                targetNearBlur = 0.050;
-                                targetFarBlur = 0.025;
+                                targetBlurOp = 0.34;
                             }
                             else
                             {
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.06);
-                                targetNearBlur = 0.035;
-                                targetFarBlur = 0.018;
+                                targetBlurOp = 0.23;
                             }
                         }
                         else
                         {
-                            // 3+ lines away: faint dreamlike ambient text (~0.16 total visual weight)
                             if (!isPast)
                             {
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.04);
-                                targetNearBlur = 0.020;
-                                targetFarBlur = 0.010;
+                                targetBlurOp = 0.14;
                             }
                             else
                             {
                                 targetCoreOp = LineOpacity(currentLyrics[i], 0.03);
-                                targetNearBlur = 0.015;
-                                targetFarBlur = 0.008;
+                                targetBlurOp = 0.11;
                             }
                         }
                     }
 
-                    currentLyrics[i].ColorBrush = _lyricActiveBrush;
+                    if (!object.ReferenceEquals(currentLyrics[i].ColorBrush, _lyricActiveBrush))
+                    {
+                        currentLyrics[i].ColorBrush = _lyricActiveBrush;
+                    }
 
                     if (animateFocus)
                     {
-                        EnqueueFocusTransition(currentLyrics[i], targetCoreOp, targetNearBlur, targetFarBlur);
+                        EnqueueFocusTransition(currentLyrics[i], targetCoreOp, targetBlurOp);
                     }
                     else
                     {
                         currentLyrics[i].Opacity = targetCoreOp;
-                        currentLyrics[i].BlurOpacity = targetNearBlur;
-                        currentLyrics[i].FarBlurOpacity = targetFarBlur;
+                        currentLyrics[i].BlurOpacity = targetBlurOp;
                     }
                 }
 
@@ -1587,38 +1562,24 @@ namespace YTMusicWP
                 string rawText = w.Text ?? "";
                 if (rawText.Length == 0) continue;
 
-                int trailingSpaces;
-                var graphemes = SplitIntoGraphemes(rawText, out trailingSpaces);
-                if (graphemes.Count == 0)
+                int lead = 0;
+                while (lead < rawText.Length && char.IsWhiteSpace(rawText[lead])) lead++;
+                if (lead > 0)
                 {
-                    var run = new Run { Text = rawText, Foreground = _lyricPendingBrush };
-                    tb.Inlines.Add(run);
+                    var leadRun = new Run { Text = rawText.Substring(0, lead), Foreground = _lyricPendingBrush };
+                    tb.Inlines.Add(leadRun);
                     charList.Add(new LyricCharInfo { StartTime = w.StartTime, EndTime = w.EndTime, WordIndex = i });
-                    continue;
+                    rawText = rawText.Substring(lead);
+                    if (rawText.Length == 0) continue;
                 }
 
-                int count = graphemes.Count;
-                double wordDurMs = (w.EndTime - w.StartTime).TotalMilliseconds;
-                if (wordDurMs <= 0) wordDurMs = 250;
-                double charDurMs = wordDurMs / count;
+                var run = new Run { Text = rawText };
+                if (pos >= w.EndTime) run.Foreground = _lyricPastBrush;
+                else if (pos >= w.StartTime) run.Foreground = _lyricSpotlightBrush;
+                else run.Foreground = _lyricPendingBrush;
 
-                for (int c = 0; c < count; c++)
-                {
-                    string cText = (c == count - 1 && trailingSpaces > 0)
-                        ? (graphemes[c] + new string(' ', trailingSpaces))
-                        : graphemes[c];
-
-                    TimeSpan cStart = w.StartTime + TimeSpan.FromMilliseconds(c * charDurMs);
-                    TimeSpan cEnd = w.StartTime + TimeSpan.FromMilliseconds((c + 1) * charDurMs);
-
-                    var run = new Run { Text = cText };
-                    if (pos >= cEnd) run.Foreground = _lyricPastBrush;
-                    else if (pos >= cStart) run.Foreground = _lyricSpotlightBrush;
-                    else run.Foreground = _lyricPendingBrush;
-
-                    tb.Inlines.Add(run);
-                    charList.Add(new LyricCharInfo { StartTime = cStart, EndTime = cEnd, WordIndex = i });
-                }
+                tb.Inlines.Add(run);
+                charList.Add(new LyricCharInfo { StartTime = w.StartTime, EndTime = w.EndTime, WordIndex = i });
             }
         }
 
@@ -2011,9 +1972,12 @@ namespace YTMusicWP
                         layer.Children.Add(wv.Text);
                         ov.Words.Add(wv);
 
-                        wv.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                        minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X + wv.Text.DesiredSize.Width);
-                        minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y + rc.Height);
+                        if (isDot)
+                        {
+                            wv.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X + wv.Text.DesiredSize.Width);
+                            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y + rc.Height);
+                        }
                     }
                     i = j;
                 }
@@ -3270,10 +3234,8 @@ namespace YTMusicWP
 
         private sealed class StaggerRowState
         {
-            public int Index;
             public FrameworkElement Container;
             public TranslateTransform Transform;
-            public double DelayMs;
         }
 
         private sealed class FocusLineTransition
@@ -3281,30 +3243,29 @@ namespace YTMusicWP
             public LyricLine Line;
             public double FromOp, ToOp;
             public double FromBlur, ToBlur;
-            public double FromFarBlur, ToFarBlur;
         }
 
-        private readonly List<StaggerRowState> _staggerRows = new List<StaggerRowState>(20);
+        private readonly List<StaggerRowState> _staggerRows = new List<StaggerRowState>(16);
         private readonly List<FocusLineTransition> _focusTransitions = new List<FocusLineTransition>(12);
         private bool _lyricsRenderHooked = false;
         private bool _hasEverUpdatedAppleFocus = false;
         private DateTime _focusAnimStartUtc = DateTime.MinValue;
+        private DateTime _lastFocusStepUtc = DateTime.MinValue;
 
         private bool _staggerActive = false;
         private bool _inProgrammaticScrollTick = false;
-        private ListViewBase _staggerListView;
+        private Windows.UI.Xaml.Media.Animation.Storyboard _staggerStoryboard;
         private ScrollViewer _staggerScrollViewer;
-        private int _staggerOldIndex = -1;
-        private int _staggerNewIndex = -1;
-        private double _staggerStartOffset = 0.0;
-        private double _staggerScrollDelta = 0.0;
-        private double _staggerTotalSpanMs = 0.0;
+        private ScrollViewer _staggerPanelOwner;
+        private TranslateTransform _staggerPanelTransform;
+        private double _staggerPanelBaseOffset = 0.0;
         private DateTime _staggerStartUtc = DateTime.MinValue;
         private const double StaggerMaxScrollDelta = 600.0;
+        private static readonly double[] _springKeyTimesMs = new double[] { 0.0, 32.0, 68.0, 108.0, 152.0, 200.0, 255.0, 320.0, 395.0, 480.0, 575.0, 680.0 };
 
         private void UpdateLyricsRenderHook()
         {
-            bool need = _staggerActive || _focusTransitions.Count > 0 || IsStripFrameSweepActive();
+            bool need = _focusTransitions.Count > 0 || IsStripFrameSweepActive();
             if (need && !_lyricsRenderHooked)
             {
                 _lyricsRenderHooked = true;
@@ -3329,7 +3290,7 @@ namespace YTMusicWP
             StopLyricsFocusTransitions();
         }
 
-        private void EnqueueFocusTransition(LyricLine line, double toOp, double toBlur, double toFarBlur)
+        private void EnqueueFocusTransition(LyricLine line, double toOp, double toBlur)
         {
             if (line == null) return;
             for (int i = _focusTransitions.Count - 1; i >= 0; i--)
@@ -3342,8 +3303,7 @@ namespace YTMusicWP
             }
 
             if (Math.Abs(line.Opacity - toOp) <= 0.0005 &&
-                Math.Abs(line.BlurOpacity - toBlur) <= 0.0005 &&
-                Math.Abs(line.FarBlurOpacity - toFarBlur) <= 0.0005)
+                Math.Abs(line.BlurOpacity - toBlur) <= 0.0005)
             {
                 return;
             }
@@ -3354,9 +3314,7 @@ namespace YTMusicWP
                 FromOp = line.Opacity,
                 ToOp = toOp,
                 FromBlur = line.BlurOpacity,
-                ToBlur = toBlur,
-                FromFarBlur = line.FarBlurOpacity,
-                ToFarBlur = toFarBlur
+                ToBlur = toBlur
             });
         }
 
@@ -3371,20 +3329,98 @@ namespace YTMusicWP
                     _staggerRows.RemoveAt(i);
                 }
             }
+            if (container != null && container.RenderTransform is TranslateTransform)
+            {
+                container.RenderTransform = null;
+            }
+            else if (tt != null && tt.Y != 0)
+            {
+                try { tt.Y = 0; } catch { }
+            }
         }
 
         private void StopLyricsStagger()
         {
+            CommitAndStopLyricsStagger(commitPendingScroll: false);
+        }
+
+        private void CommitAndStopLyricsStagger(bool commitPendingScroll)
+        {
+            var sb = _staggerStoryboard;
+            var panelTt = _staggerPanelTransform;
+            var sv = _staggerScrollViewer;
+            double curPanelY = 0.0;
+            if (panelTt != null)
+            {
+                try { curPanelY = panelTt.Y; } catch { }
+            }
+
             _staggerActive = false;
             _inProgrammaticScrollTick = false;
-            _staggerListView = null;
+            _staggerStoryboard = null;
             _staggerScrollViewer = null;
+
+            if (commitPendingScroll && sv != null && Math.Abs(curPanelY) > 0.25)
+            {
+                double commitOff = Math.Max(0.0, Math.Min(_staggerPanelBaseOffset - curPanelY, sv.ScrollableHeight));
+                _inProgrammaticScrollTick = true;
+                MarkProgrammaticLyricsScroll(false);
+                try { sv.ChangeView(null, commitOff, null, true); } catch { }
+                _inProgrammaticScrollTick = false;
+            }
+
+            if (sb != null)
+            {
+                try { sb.Stop(); } catch { }
+            }
+            if (panelTt != null)
+            {
+                try { panelTt.Y = 0; } catch { }
+            }
             for (int i = 0; i < _staggerRows.Count; i++)
             {
-                try { _staggerRows[i].Transform.Y = 0; } catch { }
+                try
+                {
+                    if (_staggerRows[i].Transform != null) _staggerRows[i].Transform.Y = 0;
+                }
+                catch { }
             }
             _staggerRows.Clear();
-            UpdateLyricsRenderHook();
+        }
+
+        private static ItemsPresenter FindItemsPresenter(DependencyObject root)
+        {
+            if (root == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                var ip = child as ItemsPresenter;
+                if (ip != null) return ip;
+                var nested = FindItemsPresenter(child);
+                if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        private TranslateTransform EnsureStaggerPanelTransform(ScrollViewer sv)
+        {
+            if (sv == null) return null;
+            if (_staggerPanelTransform != null && _staggerPanelOwner != null && object.ReferenceEquals(_staggerPanelOwner, sv))
+            {
+                return _staggerPanelTransform;
+            }
+            var ip = (sv.Content as ItemsPresenter) ?? FindItemsPresenter(sv);
+            if (ip == null) return null;
+            var tt = ip.RenderTransform as TranslateTransform;
+            if (tt == null)
+            {
+                tt = new TranslateTransform();
+                ip.RenderTransform = tt;
+            }
+            _staggerPanelOwner = sv;
+            _staggerPanelTransform = tt;
+            return tt;
         }
 
         private double ComputeStaggerDelayMs(int oldIndex, int newIndex, int targetRow)
@@ -3402,58 +3438,6 @@ namespace YTMusicWP
             return delayMs;
         }
 
-        private StaggerRowState RegisterStaggerContainer(FrameworkElement container, int itemIndex)
-        {
-            if (container == null || !_staggerActive || itemIndex <= _staggerOldIndex) return null;
-
-            double delayMs = ComputeStaggerDelayMs(_staggerOldIndex, _staggerNewIndex, itemIndex);
-            if (delayMs <= 0.5) return null;
-
-            var tt = container.RenderTransform as TranslateTransform;
-            if (tt == null)
-            {
-                tt = new TranslateTransform();
-                container.RenderTransform = tt;
-            }
-
-            StaggerRowState entry = null;
-            for (int i = _staggerRows.Count - 1; i >= 0; i--)
-            {
-                if (object.ReferenceEquals(_staggerRows[i].Container, container))
-                {
-                    entry = _staggerRows[i];
-                    entry.Index = itemIndex;
-                    entry.Transform = tt;
-                    entry.DelayMs = delayMs;
-                    break;
-                }
-                if (_staggerRows[i].Index == itemIndex)
-                {
-                    try { _staggerRows[i].Transform.Y = 0; } catch { }
-                    _staggerRows.RemoveAt(i);
-                }
-            }
-
-            if (entry == null)
-            {
-                entry = new StaggerRowState
-                {
-                    Index = itemIndex,
-                    Container = container,
-                    Transform = tt,
-                    DelayMs = delayMs
-                };
-                _staggerRows.Add(entry);
-            }
-
-            double neededSpan = Services.LyricsMotionMath.SpringSettleMs + delayMs;
-            if (neededSpan > _staggerTotalSpanMs) _staggerTotalSpanMs = neededSpan;
-
-            double elapsedMs = Math.Max(0.0, (DateTime.UtcNow - _staggerStartUtc).TotalMilliseconds);
-            tt.Y = Services.LyricsMotionMath.ComputeRowLagPx(_staggerScrollDelta, elapsedMs, delayMs);
-            return entry;
-        }
-
         private void ScrollLyricLineIntoView(ListViewBase listView, ScrollViewer scrollViewer, FrameworkElement activeContainer,
             int oldIndex, int newIndex, bool wasContainerRealized, bool isFullscreen)
         {
@@ -3463,73 +3447,274 @@ namespace YTMusicWP
                 return;
             }
 
+            if (!isFullscreen && _isAppleMusicStyle && wasContainerRealized && oldIndex >= 0)
+            {
+                var panelTt = EnsureStaggerPanelTransform(scrollViewer);
+                if (panelTt != null)
+                {
+                    double curPanelY = 0.0;
+                    double activeCurRowY = 0.0;
+                    Dictionary<FrameworkElement, double> liveRowOffsets = null;
+                    if (_staggerActive)
+                    {
+                        try { curPanelY = panelTt.Y; } catch { }
+                        if (_staggerRows.Count > 0)
+                        {
+                            liveRowOffsets = new Dictionary<FrameworkElement, double>(_staggerRows.Count);
+                            for (int i = 0; i < _staggerRows.Count; i++)
+                            {
+                                var r = _staggerRows[i];
+                                if (r.Container != null && r.Transform != null)
+                                {
+                                    double y = 0.0;
+                                    try { y = r.Transform.Y; } catch { }
+                                    if (Math.Abs(y) > 0.25) liveRowOffsets[r.Container] = y;
+                                    if (object.ReferenceEquals(r.Container, activeContainer)) activeCurRowY = y;
+                                }
+                            }
+                        }
+                    }
+
+                    if (Math.Abs(curPanelY) >= 220.0)
+                    {
+                        CommitAndStopLyricsStagger(commitPendingScroll: true);
+                        double flushedTarget = ComputeLyricScrollTargetOffset(scrollViewer, activeContainer, false);
+                        MarkProgrammaticLyricsScroll(false);
+                        scrollViewer.ChangeView(null, flushedTarget, null, false);
+                        return;
+                    }
+
+                    double baseOff = _staggerActive ? _staggerPanelBaseOffset : scrollViewer.VerticalOffset;
+                    double naturalTargetOff = baseOff;
+                    try
+                    {
+                        var transform = activeContainer.TransformToVisual(scrollViewer);
+                        var lyricPos = transform.TransformPoint(new Point(0, 0));
+                        double naturalLyricY = lyricPos.Y - curPanelY - activeCurRowY;
+                        double desiredTop = Math.Min(scrollViewer.ViewportHeight * 0.25, _lyricFontSize * 1.30 + 24.0);
+                        naturalTargetOff = Math.Max(0.0, Math.Min(baseOff + naturalLyricY - desiredTop, scrollViewer.ScrollableHeight));
+                    }
+                    catch
+                    {
+                        CommitAndStopLyricsStagger(commitPendingScroll: true);
+                        return;
+                    }
+
+                    double panelTargetY = baseOff - naturalTargetOff;
+                    double stepDelta = curPanelY - panelTargetY;
+
+                    if (Math.Abs(stepDelta) <= 1.0 && !_staggerActive)
+                    {
+                        if (newIndex != oldIndex + 1) StopLyricsStagger();
+                        return;
+                    }
+
+                    if (Math.Abs(stepDelta) > StaggerMaxScrollDelta)
+                    {
+                        CommitAndStopLyricsStagger(commitPendingScroll: true);
+                        double jumpTarget = ComputeLyricScrollTargetOffset(scrollViewer, activeContainer, false);
+                        MarkProgrammaticLyricsScroll(false);
+                        scrollViewer.ChangeView(null, jumpTarget, null, !wasContainerRealized);
+                        return;
+                    }
+
+                    bool enableRowLag = newIndex > oldIndex && (newIndex - oldIndex) <= 2 && stepDelta > 1.0;
+                    StartAppleMusicGpuPanelSpringAndStagger(
+                        listView, scrollViewer, panelTt,
+                        oldIndex, newIndex, baseOff,
+                        curPanelY, panelTargetY, stepDelta,
+                        liveRowOffsets, enableRowLag);
+                    return;
+                }
+            }
+
+            CommitAndStopLyricsStagger(commitPendingScroll: true);
             double targetOff = ComputeLyricScrollTargetOffset(scrollViewer, activeContainer, isFullscreen);
             double startOff = scrollViewer.VerticalOffset;
-            double scrollDelta = targetOff - startOff;
+            if (Math.Abs(targetOff - startOff) <= 1.0) return;
 
-            if (Math.Abs(scrollDelta) <= 1.0)
+            MarkProgrammaticLyricsScroll(isFullscreen);
+            scrollViewer.ChangeView(null, targetOff, null, !wasContainerRealized);
+        }
+
+        private void StartAppleMusicGpuPanelSpringAndStagger(
+            ListViewBase listView, ScrollViewer scrollViewer, TranslateTransform panelTt,
+            int oldIndex, int newIndex, double baseOffset,
+            double curPanelY, double panelTargetY, double stepDelta,
+            Dictionary<FrameworkElement, double> liveRowOffsets, bool enableRowLag)
+        {
+            var prevSb = _staggerStoryboard;
+            _staggerStoryboard = null;
+            if (prevSb != null)
             {
-                if (newIndex != oldIndex + 1)
+                try { prevSb.Stop(); } catch { }
+            }
+            for (int i = 0; i < _staggerRows.Count; i++)
+            {
+                try
                 {
-                    StopLyricsStagger();
+                    if (_staggerRows[i].Transform != null) _staggerRows[i].Transform.Y = 0;
                 }
+                catch { }
+            }
+            _staggerRows.Clear();
+
+            if (currentLyrics == null || newIndex >= currentLyrics.Count)
+            {
+                _staggerActive = false;
+                try { panelTt.Y = 0; } catch { }
                 return;
             }
 
-            bool useSpringStagger = !isFullscreen && _isAppleMusicStyle && !Services.MemoryHelper.IsLowMemoryDevice
-                && wasContainerRealized && oldIndex >= 0 && newIndex > oldIndex && (newIndex - oldIndex) <= 2
-                && scrollDelta > 2.0 && scrollDelta <= StaggerMaxScrollDelta;
+            panelTt.Y = curPanelY;
+            var sb = new Windows.UI.Xaml.Media.Animation.Storyboard();
 
-            if (useSpringStagger)
+            // 1. Panel spring animation (0 -> -scrollDelta) on GPU compositor, zero per-frame ChangeView
+            var panelAnim = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+            panelAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.DiscreteDoubleKeyFrame
             {
-                StartAppleMusicSpringScrollAndStagger(listView, scrollViewer, oldIndex, newIndex, startOff, targetOff, scrollDelta);
-            }
-            else
+                KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero),
+                Value = curPanelY
+            });
+            double panelSpan = panelTargetY - curPanelY;
+            for (int k = 1; k < _springKeyTimesMs.Length; k++)
             {
-                StopLyricsStagger();
-                MarkProgrammaticLyricsScroll(isFullscreen);
-                scrollViewer.ChangeView(null, targetOff, null, false);
-            }
-        }
-
-        private void StartAppleMusicSpringScrollAndStagger(ListViewBase listView, ScrollViewer scrollViewer,
-            int oldIndex, int newIndex, double startOffset, double targetOffset, double scrollDelta)
-        {
-            StopLyricsStagger();
-            if (currentLyrics == null || newIndex >= currentLyrics.Count) return;
-
-            _staggerActive = true;
-            _staggerListView = listView;
-            _staggerScrollViewer = scrollViewer;
-            _staggerOldIndex = oldIndex;
-            _staggerNewIndex = newIndex;
-            _staggerStartOffset = startOffset;
-            _staggerScrollDelta = scrollDelta;
-            _staggerTotalSpanMs = Services.LyricsMotionMath.SpringSettleMs;
-            _staggerStartUtc = DateTime.UtcNow;
-
-            int scanLimit = Math.Min(currentLyrics.Count - 1, newIndex + 24);
-            for (int r = oldIndex + 1; r <= scanLimit; r++)
-            {
-                if (currentLyrics[r].LineVisibility != Visibility.Visible)
+                double tMs = _springKeyTimesMs[k];
+                double val = curPanelY + panelSpan * Services.LyricsMotionMath.SpringProgress(tMs);
+                panelAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
                 {
-                    continue;
+                    KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(tMs)),
+                    Value = val
+                });
+            }
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(panelAnim, panelTt);
+            Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(panelAnim, "Y");
+            sb.Children.Add(panelAnim);
+
+            // 2. Smoothly settle outgoing line back to 0 if an interrupted stagger left an in-flight Y offset
+            if (liveRowOffsets != null && oldIndex >= 0 && oldIndex < currentLyrics.Count)
+            {
+                var oldContainer = listView.ContainerFromIndex(oldIndex) as FrameworkElement;
+                double oldCurY;
+                if (oldContainer != null && liveRowOffsets.TryGetValue(oldContainer, out oldCurY) && Math.Abs(oldCurY) > 0.25)
+                {
+                    var oldTt = oldContainer.RenderTransform as TranslateTransform;
+                    if (oldTt == null)
+                    {
+                        oldTt = new TranslateTransform();
+                        oldContainer.RenderTransform = oldTt;
+                    }
+                    oldTt.Y = oldCurY;
+                    var settleAnim = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+                    settleAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.DiscreteDoubleKeyFrame
+                    {
+                        KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero),
+                        Value = oldCurY
+                    });
+                    for (int s = 1; s <= 4; s++)
+                    {
+                        double tMs = s * 55.0;
+                        double v = oldCurY * (1.0 - Services.LyricsMotionMath.EaseOutCubic(tMs / 220.0));
+                        settleAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                        {
+                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(tMs)),
+                            Value = v
+                        });
+                    }
+                    Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(settleAnim, oldTt);
+                    Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(settleAnim, "Y");
+                    sb.Children.Add(settleAnim);
+                    _staggerRows.Add(new StaggerRowState { Container = oldContainer, Transform = oldTt });
                 }
-
-                var container = listView.ContainerFromIndex(r) as FrameworkElement;
-                if (container == null) continue;
-
-                RegisterStaggerContainer(container, r);
             }
 
+            // 3. Per-row staggered spring lag (ComputeRowLagPx) on the exact same Storyboard clock
+            if (enableRowLag)
+            {
+                int scanLimit = Math.Min(currentLyrics.Count - 1, newIndex + 12);
+                for (int r = oldIndex + 1; r <= scanLimit; r++)
+                {
+                    if (currentLyrics[r].LineVisibility != Visibility.Visible) continue;
+
+                    var container = listView.ContainerFromIndex(r) as FrameworkElement;
+                    if (container == null) continue;
+
+                    double delayMs = ComputeStaggerDelayMs(oldIndex, newIndex, r);
+                    if (delayMs <= 0.5) continue;
+
+                    var tt = container.RenderTransform as TranslateTransform;
+                    if (tt == null)
+                    {
+                        tt = new TranslateTransform();
+                        container.RenderTransform = tt;
+                    }
+
+                    double curRowY = 0.0;
+                    if (liveRowOffsets != null) liveRowOffsets.TryGetValue(container, out curRowY);
+                    tt.Y = curRowY;
+
+                    var rowAnim = new Windows.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
+                    rowAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.DiscreteDoubleKeyFrame
+                    {
+                        KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero),
+                        Value = curRowY
+                    });
+
+                    for (int k = 1; k < _springKeyTimesMs.Length; k++)
+                    {
+                        double tMs = _springKeyTimesMs[k];
+                        double lag = Services.LyricsMotionMath.ComputeRowLagPx(stepDelta, tMs, delayMs);
+                        if (Math.Abs(curRowY) > 0.25 && tMs < 220.0)
+                        {
+                            lag += curRowY * (1.0 - Services.LyricsMotionMath.EaseOutCubic(tMs / 220.0));
+                        }
+                        rowAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                        {
+                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(tMs)),
+                            Value = lag
+                        });
+                    }
+
+                    double tailStart = Services.LyricsMotionMath.SpringSettleMs;
+                    double[] tailFracs = new double[] { 0.35, 0.70, 1.0 };
+                    for (int f = 0; f < tailFracs.Length; f++)
+                    {
+                        double tMs = tailStart + delayMs * tailFracs[f];
+                        double lag = (f == tailFracs.Length - 1) ? 0.0 : Services.LyricsMotionMath.ComputeRowLagPx(stepDelta, tMs, delayMs);
+                        rowAnim.KeyFrames.Add(new Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
+                        {
+                            KeyTime = Windows.UI.Xaml.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(tMs)),
+                            Value = lag
+                        });
+                    }
+
+                    Windows.UI.Xaml.Media.Animation.Storyboard.SetTarget(rowAnim, tt);
+                    Windows.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(rowAnim, "Y");
+                    sb.Children.Add(rowAnim);
+                    _staggerRows.Add(new StaggerRowState { Container = container, Transform = tt });
+                }
+            }
+
+            sb.Completed += (s, e) =>
+            {
+                if (!object.ReferenceEquals(_staggerStoryboard, sb)) return;
+                CommitAndStopLyricsStagger(commitPendingScroll: true);
+            };
+
+            _staggerStoryboard = sb;
+            _staggerScrollViewer = scrollViewer;
+            _staggerPanelBaseOffset = baseOffset;
+            _staggerActive = true;
+            _staggerStartUtc = DateTime.UtcNow;
             UpdateLyricsRenderHook();
+            sb.Begin();
         }
 
         private void OnLyricsFrameRendering(object sender, object e)
         {
             var nowUtc = DateTime.UtcNow;
 
-            // 1. 400 ms smooth focus fade (opacity + dispersion blur) matching AppleMusicLyricsLines.kt
+            // 1. 400 ms smooth focus fade (opacity + dispersion blur), coalesced at ~30fps to cut INPC churn
             if (_focusTransitions.Count > 0)
             {
                 double focusElapsed = Math.Max(0.0, (nowUtc - _focusAnimStartUtc).TotalMilliseconds);
@@ -3541,19 +3726,19 @@ namespace YTMusicWP
                         var tr = _focusTransitions[i];
                         tr.Line.Opacity = tr.ToOp;
                         tr.Line.BlurOpacity = tr.ToBlur;
-                        tr.Line.FarBlurOpacity = tr.ToFarBlur;
                     }
                     _focusTransitions.Clear();
+                    _lastFocusStepUtc = nowUtc;
                 }
-                else
+                else if (_lastFocusStepUtc == DateTime.MinValue || (nowUtc - _lastFocusStepUtc).TotalMilliseconds >= 30.0)
                 {
+                    _lastFocusStepUtc = nowUtc;
                     double eased = Services.LyricsMotionMath.EaseOutCubic(t);
                     for (int i = 0; i < _focusTransitions.Count; i++)
                     {
                         var tr = _focusTransitions[i];
                         tr.Line.Opacity = Services.LyricsMotionMath.Lerp(tr.FromOp, tr.ToOp, eased);
                         tr.Line.BlurOpacity = Services.LyricsMotionMath.Lerp(tr.FromBlur, tr.ToBlur, eased);
-                        tr.Line.FarBlurOpacity = Services.LyricsMotionMath.Lerp(tr.FromFarBlur, tr.ToFarBlur, eased);
                     }
                 }
             }
@@ -3565,48 +3750,6 @@ namespace YTMusicWP
                 if (TryGetStripClockPosition(out stripPos))
                 {
                     UpdateAppleMusicLyricStripSweep(ApplyLyricsOffset(stripPos));
-                }
-            }
-
-            // 3. Unified SimpMusic Spring Scroll + Per-Row Stagger
-            if (_staggerActive)
-            {
-                if (_staggerScrollViewer == null || _staggerListView == null ||
-                    _lastLyricsPointerTouchUtc > _staggerStartUtc)
-                {
-                    StopLyricsStagger();
-                    return;
-                }
-
-                double elapsedMs = Math.Max(0.0, (nowUtc - _staggerStartUtc).TotalMilliseconds);
-                if (elapsedMs >= _staggerTotalSpanMs)
-                {
-                    double finalOff = Math.Max(0.0, Math.Min(_staggerStartOffset + _staggerScrollDelta, _staggerScrollViewer.ScrollableHeight));
-                    _inProgrammaticScrollTick = true;
-                    MarkProgrammaticLyricsScroll(false);
-                    try { _staggerScrollViewer.ChangeView(null, finalOff, null, true); } catch { }
-                    _inProgrammaticScrollTick = false;
-                    StopLyricsStagger();
-                    return;
-                }
-
-                double pMain = Services.LyricsMotionMath.SpringProgress(elapsedMs);
-                double desiredOff = Math.Max(0.0, Math.Min(_staggerStartOffset + _staggerScrollDelta * pMain, _staggerScrollViewer.ScrollableHeight));
-                _inProgrammaticScrollTick = true;
-                MarkProgrammaticLyricsScroll(false);
-                try { _staggerScrollViewer.ChangeView(null, desiredOff, null, true); } catch { }
-                _inProgrammaticScrollTick = false;
-
-                for (int i = _staggerRows.Count - 1; i >= 0; i--)
-                {
-                    var row = _staggerRows[i];
-                    var realized = _staggerListView.ContainerFromIndex(row.Index) as FrameworkElement;
-                    if (!object.ReferenceEquals(realized, row.Container))
-                    {
-                        _staggerRows.RemoveAt(i);
-                        continue;
-                    }
-                    row.Transform.Y = Services.LyricsMotionMath.ComputeRowLagPx(_staggerScrollDelta, elapsedMs, row.DelayMs);
                 }
             }
 
@@ -3922,6 +4065,10 @@ namespace YTMusicWP
         private void LyricsListView_PointerPressedWake(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
             _lastLyricsPointerTouchUtc = DateTime.UtcNow;
+            if (_staggerActive)
+            {
+                CommitAndStopLyricsStagger(commitPendingScroll: true);
+            }
             if (IsAppleMusicLyricsPageActive() && !_lyricsControlsAutoHidden)
             {
                 ResetLyricsAutoHideTimer();
@@ -3938,7 +4085,7 @@ namespace YTMusicWP
                 : ((DateTime.UtcNow - _lastLyricsPointerTouchUtc).TotalMilliseconds < 1200);
             if (recentProgrammatic && !userTouched) return;
 
-            StopLyricsStagger();
+            CommitAndStopLyricsStagger(commitPendingScroll: true);
             NotifyLyricsControlsInteraction();
         }
 

@@ -453,5 +453,45 @@ namespace YTMusicWP.Services
                 TopLuminance = mesh.TopLuminance
             };
         }
+
+        /// <summary>
+        /// Decodes an image stream into a 24x24 buffer (~2.3 KB) and extracts an attenuated ambient header tint.
+        /// Safe for UI-thread or background execution with explicit disposal of Lumia Imaging objects.
+        /// </summary>
+        public static async Task<MixRgb> SampleAmbientColorAsync(Stream source)
+        {
+            if (source == null) return null;
+            if (source.CanSeek) source.Position = 0;
+
+            const int sampleSize = 24;
+            var sampleBmp = new WriteableBitmap(sampleSize, sampleSize);
+            using (var imageSource = new StreamImageSource(source))
+            {
+                var info = await imageSource.GetInfoAsync();
+                var cropFilter = GetCenterCropFilter(info.ImageSize.Width, info.ImageSize.Height);
+                if (cropFilter != null)
+                {
+                    using (var filterEffect = new FilterEffect(imageSource))
+                    {
+                        filterEffect.Filters = new IFilter[] { cropFilter };
+                        using (var renderer = new WriteableBitmapRenderer(filterEffect, sampleBmp, OutputOption.Stretch))
+                        {
+                            await renderer.RenderAsync();
+                        }
+                    }
+                }
+                else
+                {
+                    using (var renderer = new WriteableBitmapRenderer(imageSource, sampleBmp, OutputOption.Stretch))
+                    {
+                        await renderer.RenderAsync();
+                    }
+                }
+            }
+
+            if (sampleBmp.PixelBuffer == null) return null;
+            byte[] srcPx = sampleBmp.PixelBuffer.ToArray();
+            return MixForYouRules.ComputeAmbientGlowRgb(srcPx, sampleSize, sampleSize);
+        }
     }
 }

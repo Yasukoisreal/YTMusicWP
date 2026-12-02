@@ -866,17 +866,22 @@
                         </Ellipse.Fill>
                     </Ellipse>
                 </Grid>
-                <TextBlock Grid.Column="1" x:Name="GreetingText" Text="Good evening" FontSize="24" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" x:Name="GreetingText" Text="Good evening" FontSize="22" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Grid Margin="0,0,4,0">
-                        <Button Click="OpenListenTogether_Click" Style="{StaticResource IconButtonStyle}" Width="45" Height="45" AutomationProperties.Name="Listen Together">
+                    <Button x:Name="HeaderCreateButton" Click="NavCreate_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40" Margin="0,0,2,0" AutomationProperties.Name="Create">
+                        <Viewbox Width="18" Height="18">
+                            <Path Fill="White" Stretch="Uniform" Data="M11,2 L13,2 L13,11 L22,11 L22,13 L13,13 L13,22 L11,22 L11,13 L2,13 L2,11 L11,11 Z"/>
+                        </Viewbox>
+                    </Button>
+                    <Grid Margin="0,0,2,0">
+                        <Button Click="OpenListenTogether_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40" AutomationProperties.Name="Listen Together">
                             <Viewbox Width="20" Height="20">
                                 <Path Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z" Fill="White"/>
                             </Viewbox>
                         </Button>
-                        <Ellipse x:Name="ListenTogetherActiveDot" Width="8" Height="8" Fill="#FF3B30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" Visibility="Collapsed"/>
+                        <Ellipse x:Name="ListenTogetherActiveDot" Width="8" Height="8" Fill="#FF3B30" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" Visibility="Collapsed"/>
                     </Grid>
-                    <Button Click="OpenSettings_Click" Style="{StaticResource IconButtonStyle}" Width="45" Height="45">
+                    <Button Click="OpenSettings_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40">
                         <Viewbox Width="20" Height="20"><Path Data="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.04 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.04 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" Fill="White"/></Viewbox>
                     </Button>
                 </StackPanel>
@@ -1452,10 +1457,14 @@
             ExportAllPlaylistsM3uClick="ExportAllPlaylistsM3u_Click" ExportPlaylistsClick="ExportPlaylists_Click" ImportM3uPlaylistClick="ImportM3uPlaylist_Click"
             ImportPlaylistsClick="ImportPlaylists_Click" LibChipClick="LibChip_Click" LibSortOptionClick="LibSortOption_Click"
             LibTileDownloadedClick="LibTileDownloaded_Click" LibTileFavoriteClick="LibTileFavorite_Click" LibTileFollowedClick="LibTileFollowed_Click"
-            LibTileMostPlayedClick="LibTileMostPlayed_Click" LibTileStatsClick="LibTileStats_Click" LibrarySyncClick="LibrarySync_Click" MenuAddToPlaylistClick="MenuAddToPlaylist_Click"
+            LibTileMostPlayedClick="LibTileMostPlayed_Click" LibTileStatsClick="LibTileStats_Click" LibTileMixClick="LibTileMix_Click" LibrarySyncClick="LibrarySync_Click" MenuAddToPlaylistClick="MenuAddToPlaylist_Click"
             MenuDownloadClick="MenuDownload_Click" MenuFavoriteClick="MenuFavorite_Click" MenuPlayClick="MenuPlay_Click"
             NavCreateClick="NavCreate_Click" NavSearchClick="NavSearch_Click" SongItemHolding="SongItem_Holding"
             LibraryUnifiedItemClick="LibraryUnified_ItemClick" SongListItemClick="SongList_ItemClick"/>
+
+        <!-- ═══════════════════════════════════ MIX FOR YOU PANEL ═══════════════════════════════════ -->
+        <controls:MixForYouView x:Name="MixForYouPanel" Grid.Row="0" Visibility="Collapsed"
+            MixItemClick="MixForYou_ItemClick" RefreshClick="MixForYou_RefreshClick"/>
 
         <!-- ═══════════════════════════════════ LISTENING STATS (overlay) ═══════════════════════════════════ -->
         <controls:StatsView x:Name="StatsPanel" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Canvas.ZIndex="50" CloseClick="CloseStats_Click"/>
@@ -1768,7 +1777,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="NavMixColumn" Width="0"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
@@ -1778,7 +1787,7 @@
                         <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
                             <Path x:Name="NavHomeIcon" Fill="White" Stretch="Uniform" Data="M12,2 L3,10 L3,22 L9,22 L9,16 L15,16 L15,22 L21,22 L21,10 Z"/>
                         </Viewbox>
-                        <TextBlock x:Name="NavHomeText" x:Uid="NavHome" Text="Home" FontSize="10" Foreground="White" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="NavHomeText" x:Uid="NavHome" Text="Home" FontSize="10" Foreground="White" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Button>
                 <!-- Samples -->
@@ -1787,40 +1796,34 @@
                         <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
                             <Path x:Name="NavSamplesIcon" Fill="#B3B3B3" Stretch="Uniform" Data="M13,6V18L21.5,12M4,18L12.5,12L4,6V18Z"/>
                         </Viewbox>
-                        <TextBlock x:Name="NavSamplesText" x:Uid="NavSamples" Text="Samples" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="NavSamplesText" x:Uid="NavSamples" Text="Samples" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Button>
+                <!-- Mix (hidden while signed out, same as SimpMusic) -->
+                <Button x:Name="NavMixButton" Grid.Column="2" Click="NavMix_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0" Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
+                            <Path x:Name="NavMixIcon" Fill="#B3B3B3" Stretch="Uniform" Data="M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M7.76,16.24L9.17,14.83C8.45,14.11 8,13.11 8,12C8,10.89 8.45,9.89 9.17,9.17L7.76,7.76C6.67,8.85 6,10.35 6,12C6,13.65 6.67,15.15 7.76,16.24M16.24,7.76L14.83,9.17C15.55,9.89 16,10.89 16,12C16,13.11 15.55,14.11 14.83,14.83L16.24,16.24C17.33,15.15 18,13.65 18,12C18,10.35 17.33,8.85 16.24,7.76M4.93,19.07L6.34,17.66C4.89,16.21 4,14.21 4,12C4,9.79 4.89,7.79 6.34,6.34L4.93,4.93C3.12,6.74 2,9.24 2,12C2,14.76 3.12,17.26 4.93,19.07M19.07,4.93L17.66,6.34C19.11,7.79 20,9.79 20,12C20,14.21 19.11,16.21 17.66,17.66L19.07,19.07C20.88,17.26 22,14.76 22,12C22,9.24 20.88,6.74 19.07,4.93Z"/>
+                        </Viewbox>
+                        <TextBlock x:Name="NavMixText" x:Uid="NavMix" Text="Mix" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Button>
                 <!-- Search -->
-                <Button Grid.Column="2" Click="NavSearch_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0">
+                <Button Grid.Column="3" Click="NavSearch_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0">
                     <StackPanel HorizontalAlignment="Center">
                         <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
                             <Path x:Name="NavSearchIcon" Fill="#B3B3B3" Stretch="Uniform" Data="M9.5,2 C5.36,2 2,5.36 2,9.5 C2,13.64 5.36,17 9.5,17 C11.24,17 12.84,16.41 14.12,15.42 L19.35,20.65 L20.65,19.35 L15.42,14.12 C16.41,12.84 17,11.24 17,9.5 C17,5.36 13.64,2 9.5,2 Z M9.5,4.5 C12.26,4.5 14.5,6.74 14.5,9.5 C14.5,12.26 12.26,14.5 9.5,14.5 C6.74,14.5 4.5,12.26 4.5,9.5 C4.5,6.74 6.74,4.5 9.5,4.5 Z"/>
                         </Viewbox>
-                        <TextBlock x:Name="NavSearchText" x:Uid="NavSearch" Text="Search" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="NavSearchText" x:Uid="NavSearch" Text="Search" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Button>
                 <!-- Library -->
-                <Button Grid.Column="3" Click="NavLibrary_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0">
+                <Button Grid.Column="4" Click="NavLibrary_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0">
                     <StackPanel HorizontalAlignment="Center">
                         <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
                             <Path x:Name="NavLibraryIcon" Fill="#B3B3B3" Stretch="Uniform" Data="M3,21 L3,3 L6,3 L6,21 Z M10,21 L10,3 L13,3 L13,21 Z M17,21 L17,7 L20,7 L20,21 Z"/>
                         </Viewbox>
-                        <TextBlock x:Name="NavLibraryText" x:Uid="NavLibrary" Text="Library" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                    </StackPanel>
-                </Button>
-                <!-- Create -->
-                <Button Grid.Column="4" Click="NavCreate_Click" Style="{StaticResource IconButtonStyle}" MinHeight="0">
-                    <StackPanel HorizontalAlignment="Center">
-                        <Grid HorizontalAlignment="Center" Width="22" Height="22">
-                            <Ellipse x:Name="NavCreateCircle" Width="28" Height="28" Margin="-3" Fill="White" Visibility="Collapsed"/>
-                            <Viewbox x:Name="NavCreateViewbox" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                <Viewbox.RenderTransform>
-                                    <CompositeTransform x:Name="NavCreateTransform"/>
-                                </Viewbox.RenderTransform>
-                                <Path x:Name="NavCreateIcon" Fill="#B3B3B3" Stretch="Uniform" Data="M11,2 L13,2 L13,11 L22,11 L22,13 L13,13 L13,22 L11,22 L11,13 L2,13 L2,11 L11,11 Z"/>
-                            </Viewbox>
-                        </Grid>
-                        <TextBlock x:Name="NavCreateText" x:Uid="NavCreate" Text="Create" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="NavLibraryText" x:Uid="NavLibrary" Text="Library" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Button>
             </Grid>
@@ -1862,7 +1865,7 @@
             <!-- Apple Music MAIN: 6x6 smoothstep HSL-lifted mesh backdrop hung under artwork -->
             <Image x:Name="AppleMusicMeshBackdrop" Stretch="Fill" Visibility="Collapsed" Opacity="0"/>
             <!-- Spotify Canvas fullscreen backdrop (Pivot 0 only, behind header/pivot/controls, matching SimpMusic) -->
-            <Grid x:Name="SpotifyCanvasStage" Canvas.ZIndex="5" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False">
+            <Grid x:Name="SpotifyCanvasStage" Canvas.ZIndex="5" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False" SizeChanged="SpotifyCanvasStage_SizeChanged">
                 <Rectangle x:Name="SpotifyCanvasTopScrim" VerticalAlignment="Top" Height="160">
                     <Rectangle.Fill>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -2031,33 +2034,21 @@
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="0,14" HorizontalAlignment="Stretch" UseLayoutRounding="True" Visibility="{Binding LineVisibility}">
-                                            <!-- Diagonal blur taps (radius ~2.1px) -->
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="-1.5" Y="-1.5"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="1.5" Y="-1.5"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="-1.5" Y="1.5"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="1.5" Y="1.5"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-
-                                            <!-- Cardinal blur taps (radius 2.0px) -->
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="-2.0" Y="0"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="2.0" Y="0"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="0" Y="-2.0"/></TextBlock.RenderTransform>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
-                                                <TextBlock.RenderTransform><TranslateTransform X="0" Y="2.0"/></TextBlock.RenderTransform>
-                                            </TextBlock>
+                                            <!-- Grouped diagonal halo (4 leaf layers without intermediate Opacity offscreen surface, collapsed when active) -->
+                                            <Grid Visibility="{Binding BlurVisibility}" IsHitTestVisible="False">
+                                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
+                                                    <TextBlock.RenderTransform><TranslateTransform X="-1.8" Y="-1.8"/></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
+                                                    <TextBlock.RenderTransform><TranslateTransform X="1.8" Y="-1.8"/></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
+                                                    <TextBlock.RenderTransform><TranslateTransform X="-1.8" Y="1.8"/></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False">
+                                                    <TextBlock.RenderTransform><TranslateTransform X="1.8" Y="1.8"/></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                            </Grid>
 
                                             <!-- Core Sharp Text layer -->
                                             <TextBlock x:Name="LyricSharpText" Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding Opacity}" TextWrapping="Wrap" TextAlignment="{Binding TextAlign}" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="{Binding HAlign}" IsHitTestVisible="False"/>
@@ -2543,33 +2534,20 @@
                     <ListView.ItemTemplate>
                         <DataTemplate>
                             <Grid Margin="5,16" HorizontalAlignment="Center" UseLayoutRounding="True" Visibility="{Binding LineVisibility}">
-                                <!-- Diagonal blur taps (radius ~2.1px) -->
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="-1.5" Y="-1.5"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="1.5" Y="-1.5"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="-1.5" Y="1.5"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding FarBlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="1.5" Y="1.5"/></TextBlock.RenderTransform>
-                                </TextBlock>
-
-                                <!-- Cardinal blur taps (radius 2.0px) -->
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="-2.0" Y="0"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="2.0" Y="0"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="0" Y="-2.0"/></TextBlock.RenderTransform>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.RenderTransform><TranslateTransform X="0" Y="2.0"/></TextBlock.RenderTransform>
-                                </TextBlock>
+                                <Grid Visibility="{Binding BlurVisibility}" IsHitTestVisible="False">
+                                    <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock.RenderTransform><TranslateTransform X="-1.8" Y="-1.8"/></TextBlock.RenderTransform>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock.RenderTransform><TranslateTransform X="1.8" Y="-1.8"/></TextBlock.RenderTransform>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock.RenderTransform><TranslateTransform X="-1.8" Y="1.8"/></TextBlock.RenderTransform>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding BlurLayerOpacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock.RenderTransform><TranslateTransform X="1.8" Y="1.8"/></TextBlock.RenderTransform>
+                                    </TextBlock>
+                                </Grid>
 
                                 <!-- Core Sharp Text layer -->
                                 <TextBlock x:Name="FullscreenLyricSharpText" Text="{Binding Text}" FontSize="{Binding FontSize}" FontStyle="{Binding FontStyle}" Foreground="{Binding ColorBrush}" Opacity="{Binding Opacity}" TextWrapping="Wrap" TextAlignment="Center" FontWeight="Bold" FontFamily="{StaticResource MontserratBold}" HorizontalAlignment="Center" IsHitTestVisible="False"/>
@@ -2601,6 +2579,9 @@
 
         <!-- ═══════════════════════════════════ LIVE DEBUG DIALOG ═══════════════════════════════════ -->
         <controls:LiveDebugDialog x:Name="LiveDebugDialog" Visibility="Collapsed" Canvas.ZIndex="270" Grid.RowSpan="3"/>
+
+        <!-- ═══════════════════════════════════ APP UPDATE DIALOG ═══════════════════════════════════ -->
+        <controls:UpdateDialog x:Name="AppUpdateDialog" Visibility="Collapsed" Canvas.ZIndex="285" Grid.RowSpan="3"/>
 
         <!-- ═══════════════════════════════════ CUSTOM BOTTOM SHEET ═══════════════════════════════════ -->
         <controls:TrackActionsSheet x:Name="CustomBottomSheet" Visibility="Collapsed" Canvas.ZIndex="200" Grid.RowSpan="3"

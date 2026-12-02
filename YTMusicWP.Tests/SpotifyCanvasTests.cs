@@ -250,6 +250,105 @@ namespace YTMusicWP.Tests
             Assert.AreEqual("1RnPdd7EKKhKN3E4o4DRsh", SpotifyTrackMatcher.PickBestMatch(realOrder, "MONTAGEM BAILÃO (feat. Mc Jhey)", artists, 104000L));
         }
 
+        [TestMethod]
+        public void TrackMatcher_HandlesLocalizedYouTubeTitlesAndChannels()
+        {
+            // Vietnamese YouTube Music localized featuring & connectors: "(cùng với ...)", " và ", "- Chủ đề"
+            IList<string> viArtists = SpotifyTrackMatcher.SplitArtists("The Kid LAROI và Justin Bieber");
+            Assert.AreEqual(2, viArtists.Count);
+            Assert.AreEqual("The Kid LAROI", viArtists[0]);
+            Assert.AreEqual("Justin Bieber", viArtists[1]);
+
+            IList<string> topicArtists = SpotifyTrackMatcher.SplitArtists("Vicetone - Chủ đề");
+            Assert.AreEqual(1, topicArtists.Count);
+            Assert.AreEqual("Vicetone", topicArtists[0]);
+
+            Assert.AreEqual("Stay Justin Bieber The Kid LAROI",
+                SpotifyTrackMatcher.BuildSearchQuery("Stay (cùng với Justin Bieber)", "The Kid LAROI và Justin Bieber"));
+            Assert.AreEqual("Shape of You Ed Sheeran",
+                SpotifyTrackMatcher.BuildSearchQuery("Shape of You (Video âm nhạc chính thức)", "Ed Sheeran - Chủ đề"));
+            Assert.AreEqual("Nevada Vicetone",
+                SpotifyTrackMatcher.BuildSearchQuery("Nevada [Lời bài hát]", "Vicetone"));
+            Assert.AreEqual("Canzone Artista",
+                SpotifyTrackMatcher.BuildSearchQuery("Canzone (con testo) [Video Ufficiale]", "Artista - Argomento"));
+
+            var stayCandidates = new List<SpotifyTrackCandidate>
+            {
+                new SpotifyTrackCandidate
+                {
+                    Id = "stay_id",
+                    Name = "STAY (with Justin Bieber)",
+                    Artists = new[] { "The Kid LAROI", "Justin Bieber" },
+                    DurationMs = 141806
+                }
+            };
+            Assert.AreEqual("stay_id", SpotifyTrackMatcher.PickBestMatch(stayCandidates, "Stay (cùng với Justin Bieber)", viArtists, 142000));
+            Assert.AreEqual("stay_id", SpotifyTrackMatcher.PickBestMatch(stayCandidates, "Stay (với Justin Bieber) [Video chính thức]", viArtists, 142000));
+            Assert.AreEqual("stay_id", SpotifyTrackMatcher.PickBestMatch(stayCandidates, "Stay (con Justin Bieber) (Video Ufficiale)", SpotifyTrackMatcher.SplitArtists("The Kid LAROI - Argomento"), 142000));
+
+            // Localized version words (Acoustic / Live / Instrumental) still require matching versions
+            var acousticCandidates = new List<SpotifyTrackCandidate>
+            {
+                new SpotifyTrackCandidate
+                {
+                    Id = "orig_id",
+                    Name = "Nevada",
+                    Artists = new[] { "Vicetone", "Cozi Zuehlsdorff" },
+                    DurationMs = 200000
+                },
+                new SpotifyTrackCandidate
+                {
+                    Id = "acoustic_id",
+                    Name = "Nevada - Acoustic",
+                    Artists = new[] { "Vicetone", "Cozi Zuehlsdorff" },
+                    DurationMs = 195000
+                }
+            };
+            Assert.AreEqual("acoustic_id", SpotifyTrackMatcher.PickBestMatch(acousticCandidates, "Nevada (Phiên bản Acoustic)", topicArtists, 195000));
+            Assert.AreEqual("orig_id", SpotifyTrackMatcher.PickBestMatch(acousticCandidates, "Nevada (Video âm nhạc chính thức)", topicArtists, 200000));
+
+            // Genuine titles containing "với" / "with" / "lời" / "bài hát" outside brackets must NOT be stripped
+            var viTitleCandidates = new List<SpotifyTrackCandidate>
+            {
+                new SpotifyTrackCandidate
+                {
+                    Id = "real_vi",
+                    Name = "Chơi Với Lửa",
+                    Artists = new[] { "Ca Sĩ" },
+                    DurationMs = 210000
+                },
+                new SpotifyTrackCandidate
+                {
+                    Id = "other_vi",
+                    Name = "Chơi Lửa",
+                    Artists = new[] { "Ca Sĩ" },
+                    DurationMs = 210000
+                }
+            };
+            Assert.AreEqual("real_vi", SpotifyTrackMatcher.PickBestMatch(viTitleCandidates, "Chơi Với Lửa", new[] { "Ca Sĩ" }, 210000));
+
+            var lyricsTitleCandidates = new List<SpotifyTrackCandidate>
+            {
+                new SpotifyTrackCandidate
+                {
+                    Id = "real_song_title",
+                    Name = "Lời Bài Hát Cho Em",
+                    Artists = new[] { "Ca Sĩ" },
+                    DurationMs = 210000
+                },
+                new SpotifyTrackCandidate
+                {
+                    Id = "other_song_title",
+                    Name = "Cho Em",
+                    Artists = new[] { "Ca Sĩ" },
+                    DurationMs = 210000
+                }
+            };
+            Assert.AreEqual("real_song_title", SpotifyTrackMatcher.PickBestMatch(lyricsTitleCandidates, "Lời Bài Hát Cho Em", new[] { "Ca Sĩ" }, 210000));
+            Assert.IsNull(SpotifyTrackMatcher.PickBestMatch(
+                new[] { lyricsTitleCandidates[1] }, "Lời Bài Hát Cho Em", new[] { "Ca Sĩ" }, 210000));
+        }
+
         private static void AddProtoString(List<byte> target, int field, string val)
         {
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(val);

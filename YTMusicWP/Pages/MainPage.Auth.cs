@@ -41,6 +41,8 @@ namespace YTMusicWP
                     SettingsPanel.LoginStatusText.Text = statusText;
                 }
             }
+
+            UpdateMixTabVisibility();
         }
 
         // Built-in OAuth credentials (YouTube TV public client � used by NewPipe, yt-dlp, etc.)
@@ -194,6 +196,10 @@ namespace YTMusicWP
                     // Load cached avatar
                     LoadHomeAvatar();
                 }
+                else
+                {
+                    UpdateMixTabVisibility();
+                }
 
                 bool isShuffle = SafeGetBool(settings, "ShuffleMode", false);
                 ShuffleIcon.Foreground = isShuffle ? _greenBrush : _whiteBrush;
@@ -269,6 +275,19 @@ namespace YTMusicWP
                 }
                 SettingsPanel.RestartOlmpClick += SettingsPanel_RestartOlmpClick;
                 RequestOlmpStatus();
+
+                if (SettingsPanel.SettingsVersionText != null)
+                {
+                    SettingsPanel.SettingsVersionText.Text = Services.Loc.F(
+                        "Settings_VersionFormat", "Version {0}", Services.AppUpdateService.GetCurrentVersionString());
+                }
+                if (SettingsPanel.AutoCheckUpdateToggle != null)
+                {
+                    SettingsPanel.AutoCheckUpdateToggle.IsOn = Services.AppUpdateService.AutoCheckEnabled;
+                    SettingsPanel.AutoCheckUpdateToggle.Toggled += AutoCheckUpdateToggle_Toggled;
+                }
+                SettingsPanel.CheckForUpdateClick += SettingsPanel_CheckForUpdateClick;
+                UpdateCheckForUpdateStatusUI(isChecking: false);
 
                 // Now attach handlers  changes will save & apply immediately
                 // Quality handler removed
@@ -570,6 +589,100 @@ namespace YTMusicWP
             ShowToast("Spotify sp_dc cleared");
         }
 
+        private bool _isCheckingForUpdate;
+
+        private void AutoCheckUpdateToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (SettingsPanel.AutoCheckUpdateToggle == null) return;
+            Services.AppUpdateService.AutoCheckEnabled = SettingsPanel.AutoCheckUpdateToggle.IsOn;
+        }
+
+        private void UpdateCheckForUpdateStatusUI(bool isChecking)
+        {
+            if (SettingsPanel.CheckForUpdateStatusText == null) return;
+            if (isChecking)
+            {
+                SettingsPanel.CheckForUpdateStatusText.Text = Services.Loc.T("Settings_CheckingUpdate", "Checking...");
+                return;
+            }
+
+            long lastMs = Services.AppUpdateService.LastCheckedAtMs;
+            if (lastMs > 0L)
+            {
+                string formatted = Services.AppUpdateRules.FormatTimestampMs(lastMs);
+                SettingsPanel.CheckForUpdateStatusText.Text = Services.Loc.F("Settings_LastCheckedAt", "Last checked: {0}", formatted);
+            }
+            else
+            {
+                SettingsPanel.CheckForUpdateStatusText.Text = Services.Loc.T("Settings_NeverChecked", "Not checked yet");
+            }
+        }
+
+        private async void SettingsPanel_CheckForUpdateClick(object sender, RoutedEventArgs e)
+        {
+            await CheckForAppUpdateAsync(userInitiated: true);
+        }
+
+        private async Task CheckForAppUpdateAsync(bool userInitiated)
+        {
+            if (_isCheckingForUpdate) return;
+            if (!IsInternetAvailable())
+            {
+                if (userInitiated)
+                {
+                    ShowToast(Services.Loc.T("Toast_NoInternetConnection", "No Internet connection"));
+                }
+                return;
+            }
+
+            _isCheckingForUpdate = true;
+            if (SettingsPanel.CheckForUpdateBtn != null) SettingsPanel.CheckForUpdateBtn.IsEnabled = false;
+            UpdateCheckForUpdateStatusUI(isChecking: true);
+
+            try
+            {
+                Services.AppUpdateCheckResult result = await Services.AppUpdateService.CheckForUpdateAsync(
+                    System.Threading.CancellationToken.None);
+
+                UpdateCheckForUpdateStatusUI(isChecking: false);
+
+                if (result != null && result.Success && result.IsUpdateAvailable && result.Release != null)
+                {
+                    if (AppUpdateDialog != null)
+                    {
+                        AppUpdateDialog.Show(result.Release);
+                    }
+                }
+                else if (userInitiated)
+                {
+                    if (result != null && result.Success)
+                    {
+                        ShowToast(Services.Loc.T("Toast_UpToDate", "You are on the latest version"));
+                    }
+                    else
+                    {
+                        string err = (result != null && !string.IsNullOrEmpty(result.ErrorMessage))
+                            ? result.ErrorMessage
+                            : Services.Loc.T("Err_Unknown", "Unknown error");
+                        ShowToast(Services.Loc.F("Toast_UpdateCheckFailed", "Update check failed: {0}", err));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateCheckForUpdateStatusUI(isChecking: false);
+                if (userInitiated)
+                {
+                    ShowToast(Services.Loc.F("Toast_UpdateCheckFailed", "Update check failed: {0}", ex.Message));
+                }
+            }
+            finally
+            {
+                _isCheckingForUpdate = false;
+                if (SettingsPanel.CheckForUpdateBtn != null) SettingsPanel.CheckForUpdateBtn.IsEnabled = true;
+            }
+        }
+
         private void NormalizeVolumeToggle_Toggled(object sender, RoutedEventArgs e)
         {
             ApplicationData.Current.LocalSettings.Values["NormalizeVolume"] = SettingsPanel.NormalizeVolumeToggle.IsOn;
@@ -733,11 +846,16 @@ namespace YTMusicWP
 
             _youtubeUserPlaylists.Clear();
             _youtubeSubscriptions.Clear();
+            _mixedForYouItems.Clear();
+            _mixLastFetchedAt = DateTime.MinValue;
+            _mixLoadSeq++;
+            if (MixForYouPanel != null) MixForYouPanel.Clear();
             favoriteTracks.Clear();
             historyTracks.Clear();
 
             // Clear all cached YouTube data
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_playlists_cache.json"); await f.DeleteAsync(); } catch { }
+            try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_mixes_cache.json"); await f.DeleteAsync(); } catch { }
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_subs_cache.json"); await f.DeleteAsync(); } catch { }
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("favorites.json"); await f.DeleteAsync(); } catch { }
             try { var f = await ApplicationData.Current.LocalFolder.GetFileAsync("history.json"); await f.DeleteAsync(); } catch { }
@@ -1416,11 +1534,152 @@ namespace YTMusicWP
             await SyncLikedVideosAsync(accessToken);
             await LoadYouTubePlaylistsCacheAsync();
             await SyncPlaylistsAsync(accessToken);
+            await SyncMixedForYouAsync();
             await SyncSubscriptionsAsync(accessToken);
             // Fetch YouTube profile avatar
             await FetchAndCacheAvatarAsync(accessToken);
             // Refresh Library UI to show synced playlists/subs
             await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => RefreshLibraryList());
+        }
+
+        // ------------------------------------------
+        // MIX FOR YOU (FEmusic_mixed_for_you)
+        // ------------------------------------------
+        private List<InnerTubeClient.MixPlaylistItem> _mixedForYouItems = new List<InnerTubeClient.MixPlaylistItem>();
+        private DateTime _mixLastFetchedAt = DateTime.MinValue;
+        private int _mixLoadSeq = 0;
+
+        private async Task LoadMixesCacheAsync()
+        {
+            try
+            {
+                var file = await ApplicationData.Current.LocalFolder.GetFileAsync("yt_mixes_cache.json");
+                string json = await FileIO.ReadTextAsync(file);
+                var arr = JArray.Parse(json);
+                var loaded = new List<InnerTubeClient.MixPlaylistItem>();
+                foreach (var item in arr)
+                {
+                    string plId = item["PlaylistId"]?.ToString() ?? "";
+                    string title = item["Title"]?.ToString() ?? "";
+                    if (string.IsNullOrEmpty(plId) || string.IsNullOrEmpty(title)) continue;
+                    loaded.Add(new InnerTubeClient.MixPlaylistItem
+                    {
+                        PlaylistId = plId,
+                        Title = title,
+                        Subtitle = item["Subtitle"]?.ToString() ?? "",
+                        ThumbnailUrl = item["ThumbnailUrl"]?.ToString() ?? ""
+                    });
+                }
+                _mixedForYouItems = loaded;
+            }
+            catch { }
+        }
+
+        private async void SaveMixesCacheAsync()
+        {
+            try
+            {
+                var snapshot = _mixedForYouItems.ToList();
+                var arr = new JArray();
+                foreach (var item in snapshot)
+                {
+                    arr.Add(new JObject
+                    {
+                        ["PlaylistId"] = item.PlaylistId,
+                        ["Title"] = item.Title,
+                        ["Subtitle"] = item.Subtitle ?? "",
+                        ["ThumbnailUrl"] = item.ThumbnailUrl ?? ""
+                    });
+                }
+                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync("yt_mixes_cache.json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, arr.ToString());
+            }
+            catch { }
+        }
+
+        private async Task SyncMixedForYouAsync()
+        {
+            if (!InnerTubeClient.HasCookieAuth) return;
+            int seq = ++_mixLoadSeq;
+            try
+            {
+                var fresh = await InnerTubeClient.BrowseMixedForYouAsync();
+                if (seq != _mixLoadSeq || !InnerTubeClient.HasCookieAuth) return;
+
+                if (fresh != null && fresh.Count > 0)
+                {
+                    _mixedForYouItems = fresh;
+                    _mixLastFetchedAt = DateTime.UtcNow;
+                    SaveMixesCacheAsync();
+
+                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        if (_currentTab == MixTab && MixForYouPanel != null)
+                        {
+                            MixForYouPanel.SetItems(_mixedForYouItems);
+                        }
+                    });
+                }
+            }
+            catch { }
+        }
+
+        private async Task OpenMixTabAsync(bool forceRefresh)
+        {
+            if (MixForYouPanel == null) return;
+            if (!InnerTubeClient.HasCookieAuth)
+            {
+                MixForYouPanel.SetLoading(false);
+                MixForYouPanel.SetItems(null);
+                return;
+            }
+
+            if (_mixedForYouItems.Count > 0)
+            {
+                MixForYouPanel.SetLoading(false);
+                MixForYouPanel.SetItems(_mixedForYouItems);
+            }
+
+            bool isStale = (DateTime.UtcNow - _mixLastFetchedAt).TotalMinutes >= 30;
+            if (!forceRefresh && _mixedForYouItems.Count > 0 && !isStale)
+                return;
+
+            int seq = ++_mixLoadSeq;
+            MixForYouPanel.SetLoading(_mixedForYouItems.Count == 0 || forceRefresh);
+            try
+            {
+                var fresh = await InnerTubeClient.BrowseMixedForYouAsync();
+                if (seq != _mixLoadSeq || !InnerTubeClient.HasCookieAuth) return;
+
+                if (fresh != null && fresh.Count > 0)
+                {
+                    _mixedForYouItems = fresh;
+                    _mixLastFetchedAt = DateTime.UtcNow;
+                    SaveMixesCacheAsync();
+                }
+
+                MixForYouPanel.SetLoading(false);
+                MixForYouPanel.SetItems(_mixedForYouItems);
+            }
+            catch
+            {
+                if (seq == _mixLoadSeq)
+                {
+                    MixForYouPanel.SetLoading(false);
+                    MixForYouPanel.SetItems(_mixedForYouItems);
+                }
+            }
+        }
+
+        private void MixForYou_ItemClick(object sender, InnerTubeClient.MixPlaylistItem item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.PlaylistId)) return;
+            OpenYouTubePlaylist(item.PlaylistId, item.Title, item.ThumbnailUrl);
+        }
+
+        private async void MixForYou_RefreshClick(object sender, RoutedEventArgs e)
+        {
+            await OpenMixTabAsync(forceRefresh: true);
         }
 
         // ------------------------------------------

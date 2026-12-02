@@ -26,6 +26,7 @@ namespace YTMusicWP.Controls
         public event RoutedEventHandler RestartOlmpClick;
         public event RoutedEventHandler SpotifySaveSpDcClick;
         public event RoutedEventHandler SpotifyClearSpDcClick;
+        public event RoutedEventHandler CheckForUpdateClick;
 
         public SettingsView()
         {
@@ -54,5 +55,6 @@ namespace YTMusicWP.Controls
         private void RestartOlmp_Click(object sender, RoutedEventArgs e) { Raise(RestartOlmpClick, sender, e); }
         private void SpotifySaveSpDc_Click(object sender, RoutedEventArgs e) { Raise(SpotifySaveSpDcClick, sender, e); }
         private void SpotifyClearSpDc_Click(object sender, RoutedEventArgs e) { Raise(SpotifyClearSpDcClick, sender, e); }
+        private void CheckForUpdate_Click(object sender, RoutedEventArgs e) { Raise(CheckForUpdateClick, sender, e); }
     }
 }

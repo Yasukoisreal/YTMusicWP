@@ -64,30 +64,25 @@ namespace YTMusicWP
 
             try
             {
-                // 1. Radio playlist interception (RDAMVM..., RDAMPL..., or RD... not RDCLAK)
-                // Radio mixes cannot be browsed via /browse (returns no tracks). They are dynamic watch queues fetched from /next.
-                if (string.IsNullOrEmpty(continuationToken) && !string.IsNullOrEmpty(playlistId))
+                // 1. Radio playlist interception (RDAMVM..., RDAMPL..., or RD + 11-char videoId)
+                // Video radios cannot be browsed via /browse (returns no tracks). Curated/personal mixes (RDTMAK..., RDCLAK...) CAN be browsed.
+                if (string.IsNullOrEmpty(continuationToken) && Services.MixForYouRules.IsVideoRadioPlaylistId(playlistId))
                 {
-                    if (playlistId.StartsWith("RDAMVM") || playlistId.StartsWith("VLRDAMVM") ||
-                        playlistId.StartsWith("RDAMPL") || playlistId.StartsWith("VLRDAMPL") ||
-                        (playlistId.StartsWith("RD") && !playlistId.StartsWith("RDCLAK") && !playlistId.StartsWith("VLRDCLAK")))
+                    string radioVideoId = playlistId;
+                    if (radioVideoId.StartsWith("VLRDAMVM")) radioVideoId = radioVideoId.Substring(8);
+                    else if (radioVideoId.StartsWith("RDAMVM")) radioVideoId = radioVideoId.Substring(6);
+                    else if (radioVideoId.StartsWith("VLRDAMPL")) radioVideoId = radioVideoId.Substring(8);
+                    else if (radioVideoId.StartsWith("RDAMPL")) radioVideoId = radioVideoId.Substring(6);
+                    else if (radioVideoId.StartsWith("VLRD")) radioVideoId = radioVideoId.Substring(4);
+                    else if (radioVideoId.StartsWith("RD")) radioVideoId = radioVideoId.Substring(2);
+                    var radioTracks = await GetRadioTracksAsync(radioVideoId).ConfigureAwait(false);
+                    if (radioTracks != null && radioTracks.Count > 0)
                     {
-                        string radioVideoId = playlistId;
-                        if (radioVideoId.StartsWith("VLRDAMVM")) radioVideoId = radioVideoId.Substring(8);
-                        else if (radioVideoId.StartsWith("RDAMVM")) radioVideoId = radioVideoId.Substring(6);
-                        else if (radioVideoId.StartsWith("VLRDAMPL")) radioVideoId = radioVideoId.Substring(8);
-                        else if (radioVideoId.StartsWith("RDAMPL")) radioVideoId = radioVideoId.Substring(6);
-                        else if (radioVideoId.StartsWith("VLRD")) radioVideoId = radioVideoId.Substring(4);
-                        else if (radioVideoId.StartsWith("RD")) radioVideoId = radioVideoId.Substring(2);
-                        var radioTracks = await GetRadioTracksAsync(radioVideoId).ConfigureAwait(false);
-                        if (radioTracks != null && radioTracks.Count > 0)
-                        {
-                            result.Title = "Radio";
-                            result.Subtitle = radioTracks.Count + " tracks";
-                            result.ThumbnailUrl = radioTracks[0].ThumbnailUrl;
-                            result.Tracks = radioTracks;
-                            return result;
-                        }
+                        result.Title = "Radio";
+                        result.Subtitle = radioTracks.Count + " tracks";
+                        result.ThumbnailUrl = radioTracks[0].ThumbnailUrl;
+                        result.Tracks = radioTracks;
+                        return result;
                     }
                 }
 
@@ -1742,6 +1737,190 @@ namespace YTMusicWP
             var firstPage = await BrowseHomeFirstPageAsync(filterParams: null, accessToken: accessToken).ConfigureAwait(false);
             onPageLoaded?.Invoke(new List<HomeSection>(firstPage.Sections));
             return firstPage.Sections;
+        }
+
+        // ==========================================
+        // MIX FOR YOU (FEmusic_mixed_for_you)
+        // ==========================================
+        public sealed class MixPlaylistItem
+        {
+            public string PlaylistId { get; set; } = "";
+            public string Title { get; set; } = "";
+            public string Subtitle { get; set; } = "";
+            public string ThumbnailUrl { get; set; } = "";
+        }
+
+        private static void ExtractMixedForYouItems(IEnumerable<JToken> twoRowItems, List<MixPlaylistItem> target, HashSet<string> seenIds)
+        {
+            if (twoRowItems == null) return;
+            foreach (var twoRow in twoRowItems)
+            {
+                if (target.Count >= 100) break;
+                try
+                {
+                    if (twoRow == null) continue;
+                    string browseId = twoRow.SelectToken("navigationEndpoint.browseEndpoint.browseId")?.ToString();
+                    if (string.IsNullOrEmpty(browseId))
+                    {
+                        browseId = twoRow.SelectToken("navigationEndpoint.watchEndpoint.playlistId")?.ToString();
+                    }
+                    if (string.IsNullOrEmpty(browseId)) continue;
+
+                    string cleanId = browseId.StartsWith("VL", StringComparison.OrdinalIgnoreCase) && browseId.Length > 2
+                        ? browseId.Substring(2)
+                        : browseId;
+                    if (!seenIds.Add(cleanId)) continue;
+
+                    string title = twoRow.SelectToken("title.runs[0].text")?.ToString()
+                        ?? twoRow.SelectToken("title.simpleText")?.ToString()
+                        ?? "";
+                    if (string.IsNullOrEmpty(title)) continue;
+
+                    string subtitle = "";
+                    var subRuns = twoRow.SelectToken("subtitle.runs") as JArray;
+                    if (subRuns != null)
+                    {
+                        subtitle = string.Concat(subRuns.Select(r => r["text"]?.ToString() ?? "")).Trim();
+                    }
+                    else
+                    {
+                        subtitle = twoRow.SelectToken("subtitle.simpleText")?.ToString() ?? "";
+                    }
+
+                    string thumbUrl = "";
+                    var thumbs = twoRow.SelectToken("thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbnails");
+                    if (thumbs != null && thumbs.HasValues)
+                    {
+                        thumbUrl = thumbs.Last?["url"]?.ToString() ?? "";
+                        if (thumbUrl.StartsWith("//")) thumbUrl = "https:" + thumbUrl;
+                    }
+
+                    target.Add(new MixPlaylistItem
+                    {
+                        PlaylistId = cleanId,
+                        Title = title,
+                        Subtitle = subtitle,
+                        ThumbnailUrl = thumbUrl
+                    });
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>
+        /// Fetches the signed-in account's "Mix for you" playlists (FEmusic_mixed_for_you),
+        /// following grid continuations matching SimpMusic.
+        /// </summary>
+        public static async Task<List<MixPlaylistItem>> BrowseMixedForYouAsync()
+        {
+            var items = new List<MixPlaylistItem>();
+            if (!HasCookieAuth) return items;
+
+            try
+            {
+                var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var data = await CookieInnerTubePostAsync("browse", new JObject { ["browseId"] = "FEmusic_mixed_for_you" }, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                if (data == null || data["_error"] != null || data["error"] != null) return items;
+
+                var sectionContents = data["contents"]?["singleColumnBrowseResultsRenderer"]?["tabs"]?[0]
+                    ?["tabRenderer"]?["content"]?["sectionListRenderer"]?["contents"] as JArray;
+
+                string continuation = null;
+                if (sectionContents != null && sectionContents.Count > 0)
+                {
+                    var grid = sectionContents[0]?["gridRenderer"];
+                    if (grid != null)
+                    {
+                        var gridItems = grid["items"] as JArray;
+                        if (gridItems != null)
+                        {
+                            ExtractMixedForYouItems(gridItems.Select(x => x["musicTwoRowItemRenderer"]), items, seenIds);
+                        }
+                        continuation = grid.SelectToken("continuations[0].nextContinuationData.continuation")?.ToString();
+                    }
+                    else
+                    {
+                        ExtractMixedForYouItems(sectionContents.SelectTokens("$..musicTwoRowItemRenderer"), items, seenIds);
+                    }
+                }
+
+                if (items.Count == 0)
+                {
+                    ExtractMixedForYouItems(data.SelectTokens("$..musicTwoRowItemRenderer"), items, seenIds);
+                }
+
+                int page = 0;
+                while (!string.IsNullOrEmpty(continuation) && page < 3 && items.Count < 100)
+                {
+                    page++;
+                    var nextData = await CookieInnerTubePostAsync("browse", new JObject { ["continuation"] = continuation }, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                    if (nextData == null || nextData["_error"] != null || nextData["error"] != null) break;
+
+                    var gridCont = nextData["continuationContents"]?["gridContinuation"];
+                    if (gridCont != null)
+                    {
+                        var nextItems = gridCont["items"] as JArray;
+                        if (nextItems != null)
+                        {
+                            ExtractMixedForYouItems(nextItems.Select(x => x["musicTwoRowItemRenderer"]), items, seenIds);
+                        }
+                        continuation = gridCont.SelectToken("continuations[0].nextContinuationData.continuation")?.ToString();
+                    }
+                    else
+                    {
+                        ExtractMixedForYouItems(nextData.SelectTokens("$..musicTwoRowItemRenderer"), items, seenIds);
+                        continuation = null;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[Mix] BrowseMixedForYouAsync error: " + ex.Message);
+            }
+
+            return items;
+        }
+
+        /// <summary>
+        /// Downloads small thumbnail bytes via SecureDnsResolver for low-overhead ambient color sampling.
+        /// </summary>
+        public static async Task<byte[]> FetchThumbnailBytesAsync(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return null;
+            try
+            {
+                if (url.StartsWith("//")) url = "https:" + url;
+                if (url.Contains("googleusercontent.com") || url.Contains("ggpht.com"))
+                {
+                    int eqIdx = url.LastIndexOf("=");
+                    url = (eqIdx > 0 ? url.Substring(0, eqIdx) : url) + "=w120-h120-l90-rj";
+                }
+
+                var resolved = await Services.SecureDnsResolver.RewriteUrlAsync(url).ConfigureAwait(false);
+                using (var request = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Get, new Uri(resolved.Url)))
+                {
+                    if (resolved.WasResolved && !string.IsNullOrEmpty(resolved.OriginalHost))
+                    {
+                        request.Headers.Host = new Windows.Networking.HostName(resolved.OriginalHost);
+                    }
+                    var client = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
+                    using (var resp = await client.SendRequestAsync(request).AsTask().ConfigureAwait(false))
+                    {
+                        if (!resp.IsSuccessStatusCode) return null;
+                        using (var stream = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
+                        using (var netStream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream))
+                        using (var ms = new System.IO.MemoryStream())
+                        {
+                            await netStream.CopyToAsync(ms).ConfigureAwait(false);
+                            return ms.ToArray();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }

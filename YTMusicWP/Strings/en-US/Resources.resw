@@ -1366,4 +1366,58 @@ Swipe up for the next one.</value>
   <data name="Output_Bluetooth" xml:space="preserve">
     <value>Bluetooth audio</value>
   </data>
+  <data name="NavMix.Text" xml:space="preserve">
+    <value>Mix</value>
+  </data>
+  <data name="Lib_MixForYou.Text" xml:space="preserve">
+    <value>Mix for you</value>
+  </data>
+  <data name="Mix_Title.Text" xml:space="preserve">
+    <value>Mix for you</value>
+  </data>
+  <data name="Mix_Empty.Text" xml:space="preserve">
+    <value>No mixes found</value>
+  </data>
+  <data name="Toast_SignInCookieForMix" xml:space="preserve">
+    <value>Sign in with Cookie to view your Mixes</value>
+  </data>
+  <data name="Settings_VersionFormat" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="Settings_AutoCheckUpdate.Text" xml:space="preserve">
+    <value>Auto check for updates</value>
+  </data>
+  <data name="Settings_AutoCheckUpdateDesc.Text" xml:space="preserve">
+    <value>Check GitHub Releases on app launch</value>
+  </data>
+  <data name="Settings_CheckForUpdate.Text" xml:space="preserve">
+    <value>Check for update</value>
+  </data>
+  <data name="Settings_CheckingUpdate" xml:space="preserve">
+    <value>Checking...</value>
+  </data>
+  <data name="Settings_LastCheckedAt" xml:space="preserve">
+    <value>Last checked: {0}</value>
+  </data>
+  <data name="Settings_NeverChecked" xml:space="preserve">
+    <value>Not checked yet</value>
+  </data>
+  <data name="Update_Available.Text" xml:space="preserve">
+    <value>Update available</value>
+  </data>
+  <data name="Update_Download.Text" xml:space="preserve">
+    <value>Download</value>
+  </data>
+  <data name="Update_NoReleaseNotes" xml:space="preserve">
+    <value>No release notes provided.</value>
+  </data>
+  <data name="Update_ReleaseMeta" xml:space="preserve">
+    <value>{0} • Released {1}</value>
+  </data>
+  <data name="Toast_UpToDate" xml:space="preserve">
+    <value>You are on the latest version</value>
+  </data>
+  <data name="Toast_UpdateCheckFailed" xml:space="preserve">
+    <value>Update check failed: {0}</value>
+  </data>
 </root>

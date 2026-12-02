@@ -1156,4 +1156,58 @@ Controlla la connessione e riprova.</value>
   <data name="Output_Bluetooth" xml:space="preserve">
     <value>Audio Bluetooth</value>
   </data>
+  <data name="NavMix.Text" xml:space="preserve">
+    <value>Mix</value>
+  </data>
+  <data name="Lib_MixForYou.Text" xml:space="preserve">
+    <value>Mix per te</value>
+  </data>
+  <data name="Mix_Title.Text" xml:space="preserve">
+    <value>Mix per te</value>
+  </data>
+  <data name="Mix_Empty.Text" xml:space="preserve">
+    <value>Nessun mix trovato</value>
+  </data>
+  <data name="Toast_SignInCookieForMix" xml:space="preserve">
+    <value>Accedi con i cookie per vedere i tuoi Mix</value>
+  </data>
+  <data name="Settings_VersionFormat" xml:space="preserve">
+    <value>Versione {0}</value>
+  </data>
+  <data name="Settings_AutoCheckUpdate.Text" xml:space="preserve">
+    <value>Controllo automatico aggiornamenti</value>
+  </data>
+  <data name="Settings_AutoCheckUpdateDesc.Text" xml:space="preserve">
+    <value>Controlla le release GitHub all'avvio</value>
+  </data>
+  <data name="Settings_CheckForUpdate.Text" xml:space="preserve">
+    <value>Controlla aggiornamenti</value>
+  </data>
+  <data name="Settings_CheckingUpdate" xml:space="preserve">
+    <value>Controllo in corso...</value>
+  </data>
+  <data name="Settings_LastCheckedAt" xml:space="preserve">
+    <value>Ultimo controllo: {0}</value>
+  </data>
+  <data name="Settings_NeverChecked" xml:space="preserve">
+    <value>Mai controllato</value>
+  </data>
+  <data name="Update_Available.Text" xml:space="preserve">
+    <value>Aggiornamento disponibile</value>
+  </data>
+  <data name="Update_Download.Text" xml:space="preserve">
+    <value>Scarica</value>
+  </data>
+  <data name="Update_NoReleaseNotes" xml:space="preserve">
+    <value>Nessuna nota di rilascio disponibile.</value>
+  </data>
+  <data name="Update_ReleaseMeta" xml:space="preserve">
+    <value>{0} • Rilasciato il {1}</value>
+  </data>
+  <data name="Toast_UpToDate" xml:space="preserve">
+    <value>Stai già usando l'ultima versione</value>
+  </data>
+  <data name="Toast_UpdateCheckFailed" xml:space="preserve">
+    <value>Controllo aggiornamenti non riuscito: {0}</value>
+  </data>
 </root>

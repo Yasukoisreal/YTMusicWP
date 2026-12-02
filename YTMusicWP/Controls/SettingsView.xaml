@@ -820,11 +820,45 @@
 
                 <!-- ═══════ ABOUT ═══════ -->
                 <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="16" Margin="0,0,0,16" Padding="18,18">
-                    <StackPanel HorizontalAlignment="Center">
-                        <TextBlock Text="YTMusicWP" FontSize="22" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="{StaticResource BrandGreenBrush}" HorizontalAlignment="Center"/>
-                        <TextBlock x:Uid="Settings_Version" Text="Version 2.4.0" FontSize="12" Foreground="#555" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                        <TextBlock x:Uid="Settings_AboutTagline" Text="A music streaming client for Windows Phone 8.1" FontSize="12" Foreground="#444" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
-                        <TextBlock x:Uid="Settings_MadeWithLove" Text="Made with love" FontSize="11" Foreground="#333" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                    <StackPanel>
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="YTMusicWP" FontSize="22" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="{StaticResource BrandGreenBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SettingsVersionText" x:FieldModifier="internal" x:Uid="Settings_Version" Text="Version 2.4.0" FontSize="12" Foreground="#555" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                            <TextBlock x:Uid="Settings_AboutTagline" Text="A music streaming client for Windows Phone 8.1" FontSize="12" Foreground="#444" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
+                            <TextBlock x:Uid="Settings_MadeWithLove" Text="Made with love" FontSize="11" Foreground="#333" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="#252525" Margin="0,14,0,12"/>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock x:Uid="Settings_AutoCheckUpdate" Text="Auto check for updates" Foreground="White" FontSize="14" FontFamily="{StaticResource MontserratSemiBold}"/>
+                                <TextBlock x:Uid="Settings_AutoCheckUpdateDesc" Text="Check GitHub Releases on app launch" Foreground="#777" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="AutoCheckUpdateToggle" x:FieldModifier="internal" Grid.Column="1" IsOn="True" OnContent="" OffContent="" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <Button x:Name="CheckForUpdateBtn" x:FieldModifier="internal" Click="CheckForUpdate_Click" Style="{StaticResource CategoryButtonStyle}" Height="46">
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="10">
+                                <Grid Margin="14,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="&#xE117;" FontFamily="Segoe UI Symbol" FontSize="14" Foreground="{StaticResource BrandGreenBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Uid="Settings_CheckForUpdate" Text="Check for update" FontFamily="{StaticResource MontserratSemiBold}" FontSize="13" Foreground="White"/>
+                                        <TextBlock x:Name="CheckForUpdateStatusText" x:FieldModifier="internal" Text="" FontSize="11" Foreground="#777" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="›" FontSize="18" Foreground="#666" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </Grid>
+                            </Border>
+                        </Button>
                     </StackPanel>
                 </Border>
 

@@ -558,6 +558,16 @@ namespace YTMusicWP
             Services.MotionHelper.BeginSlideIn(PlaylistDetailsView, PlaylistTransform, PlaylistSlideInStoryboard, PlaylistSlideOutStoryboard);
         }
 
+        private void LibTileMix_Click(object sender, RoutedEventArgs e)
+        {
+            if (!InnerTubeClient.HasCookieAuth)
+            {
+                ShowToast(Services.Loc.T("Toast_SignInCookieForMix", "Sign in with Cookie to view your Mixes"));
+                return;
+            }
+            SwitchTab(MixTab);
+        }
+
         private async Task LoadMostPlayedShelfAsync()
         {
             if (LibraryPanel.LibMostPlayedSection == null || LibraryPanel.LibMostPlayedCarousel == null) return;

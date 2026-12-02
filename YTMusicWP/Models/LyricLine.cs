@@ -61,7 +61,32 @@ namespace YTMusicWP
         public double Opacity { get { return _opacity; } set { if (Math.Abs(_opacity - value) > 0.001) { _opacity = value; OnPropertyChanged("Opacity"); } } }
 
         private double _blurOpacity = 0.0;
-        public double BlurOpacity { get { return _blurOpacity; } set { if (Math.Abs(_blurOpacity - value) > 0.001) { _blurOpacity = value; OnPropertyChanged("BlurOpacity"); } } }
+        public double BlurOpacity
+        {
+            get { return _blurOpacity; }
+            set
+            {
+                if (Math.Abs(_blurOpacity - value) > 0.001)
+                {
+                    bool wasVisible = _blurOpacity > 0.001;
+                    bool nowVisible = value > 0.001;
+                    _blurOpacity = value;
+                    OnPropertyChanged("BlurOpacity");
+                    OnPropertyChanged("BlurLayerOpacity");
+                    if (wasVisible != nowVisible) OnPropertyChanged("BlurVisibility");
+                }
+            }
+        }
+
+        public double BlurLayerOpacity
+        {
+            get { return _blurOpacity * 0.35; }
+        }
+
+        public Windows.UI.Xaml.Visibility BlurVisibility
+        {
+            get { return _blurOpacity > 0.001 ? Windows.UI.Xaml.Visibility.Visible : Windows.UI.Xaml.Visibility.Collapsed; }
+        }
 
         private double _farBlurOpacity = 0.0;
         public double FarBlurOpacity { get { return _farBlurOpacity; } set { if (Math.Abs(_farBlurOpacity - value) > 0.001) { _farBlurOpacity = value; OnPropertyChanged("FarBlurOpacity"); } } }

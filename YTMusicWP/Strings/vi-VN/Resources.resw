@@ -1156,4 +1156,58 @@ Hãy kiểm tra kết nối rồi thử lại.</value>
   <data name="Output_Bluetooth" xml:space="preserve">
     <value>Âm thanh Bluetooth</value>
   </data>
+  <data name="NavMix.Text" xml:space="preserve">
+    <value>Mix</value>
+  </data>
+  <data name="Lib_MixForYou.Text" xml:space="preserve">
+    <value>Mix cho bạn</value>
+  </data>
+  <data name="Mix_Title.Text" xml:space="preserve">
+    <value>Mix cho bạn</value>
+  </data>
+  <data name="Mix_Empty.Text" xml:space="preserve">
+    <value>Chưa có bản mix nào</value>
+  </data>
+  <data name="Toast_SignInCookieForMix" xml:space="preserve">
+    <value>Hãy đăng nhập bằng Cookie để xem Mix cho bạn</value>
+  </data>
+  <data name="Settings_VersionFormat" xml:space="preserve">
+    <value>Phiên bản {0}</value>
+  </data>
+  <data name="Settings_AutoCheckUpdate.Text" xml:space="preserve">
+    <value>Tự động kiểm tra cập nhật</value>
+  </data>
+  <data name="Settings_AutoCheckUpdateDesc.Text" xml:space="preserve">
+    <value>Kiểm tra GitHub Releases khi mở ứng dụng</value>
+  </data>
+  <data name="Settings_CheckForUpdate.Text" xml:space="preserve">
+    <value>Kiểm tra cập nhật</value>
+  </data>
+  <data name="Settings_CheckingUpdate" xml:space="preserve">
+    <value>Đang kiểm tra...</value>
+  </data>
+  <data name="Settings_LastCheckedAt" xml:space="preserve">
+    <value>Kiểm tra lần cuối: {0}</value>
+  </data>
+  <data name="Settings_NeverChecked" xml:space="preserve">
+    <value>Chưa kiểm tra</value>
+  </data>
+  <data name="Update_Available.Text" xml:space="preserve">
+    <value>Có bản cập nhật mới</value>
+  </data>
+  <data name="Update_Download.Text" xml:space="preserve">
+    <value>Tải xuống</value>
+  </data>
+  <data name="Update_NoReleaseNotes" xml:space="preserve">
+    <value>Không có ghi chú phát hành.</value>
+  </data>
+  <data name="Update_ReleaseMeta" xml:space="preserve">
+    <value>{0} • Phát hành {1}</value>
+  </data>
+  <data name="Toast_UpToDate" xml:space="preserve">
+    <value>Bạn đang dùng phiên bản mới nhất</value>
+  </data>
+  <data name="Toast_UpdateCheckFailed" xml:space="preserve">
+    <value>Kiểm tra cập nhật thất bại: {0}</value>
+  </data>
 </root>

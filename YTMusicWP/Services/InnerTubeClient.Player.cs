@@ -1093,6 +1093,92 @@ namespace YTMusicWP
         }
 
         /// <summary>
+        /// Fetch canonical English (hl=en, gl=US) title and author for a videoId when the active YouTube content
+        /// language returned localized/auto-translated words that failed track matching.
+        /// </summary>
+        public static async Task<Tuple<string, string>> GetCanonicalVideoTitleAndAuthorAsync(string videoId, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(videoId)
+                || videoId.StartsWith("LOCAL:", StringComparison.Ordinal)
+                || videoId.StartsWith("CHANNEL:", StringComparison.Ordinal)
+                || videoId.StartsWith("PLAYLIST:", StringComparison.Ordinal)
+                || videoId.StartsWith("ALBUM:", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            try
+            {
+                string vd = await GetVisitorDataAsync().ConfigureAwait(false);
+                var metaClient = new JObject
+                {
+                    ["clientName"] = "ANDROID_VR",
+                    ["clientVersion"] = "1.60.19",
+                    ["deviceMake"] = "Oculus",
+                    ["deviceModel"] = "Quest 3",
+                    ["osName"] = "ANDROID",
+                    ["osVersion"] = "12L",
+                    ["platform"] = "MOBILE",
+                    ["clientScreen"] = 0,
+                    ["hl"] = "en",
+                    ["gl"] = "US"
+                };
+                if (!string.IsNullOrEmpty(vd)) metaClient["visitorData"] = vd;
+
+                string requestBody = new JObject
+                {
+                    ["contentCheckOk"] = true,
+                    ["context"] = new JObject { ["client"] = metaClient },
+                    ["videoId"] = videoId
+                }.ToString(Formatting.None);
+
+                string endpointUrl = "https://www.youtube.com/youtubei/v1/player?key=AIzaSyDSXy9qVx1CzG2S7hYy7G-F6-HQ8_kB4vI&prettyPrint=false&fields=videoDetails";
+                var resolved = await Services.SecureDnsResolver.RewriteUrlAsync(endpointUrl).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+
+                using (var req = new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Post, new Uri(resolved.Url)))
+                using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    timeoutCts.CancelAfter(6000);
+                    if (resolved.WasResolved && !string.IsNullOrEmpty(resolved.OriginalHost))
+                    {
+                        req.Headers.Host = new Windows.Networking.HostName(resolved.OriginalHost);
+                    }
+                    req.Content = new Windows.Web.Http.HttpStringContent(requestBody, Windows.Storage.Streams.UnicodeEncoding.Utf8, "application/json");
+                    req.Headers.TryAppendWithoutValidation("User-Agent", "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip");
+                    req.Headers.TryAppendWithoutValidation("Accept-Language", "en-US,en");
+
+                    var httpClient = resolved.WasResolved ? GetWinrtDirectIpClient() : GetWinrtClient();
+                    using (var resp = await httpClient.SendRequestAsync(req, Windows.Web.Http.HttpCompletionOption.ResponseHeadersRead).AsTask(timeoutCts.Token).ConfigureAwait(false))
+                    {
+                        if (!resp.IsSuccessStatusCode) return null;
+                        using (var iStream = await resp.Content.ReadAsInputStreamAsync().AsTask(timeoutCts.Token).ConfigureAwait(false))
+                        using (var netStream = iStream.AsStreamForRead())
+                        using (var sr = new StreamReader(netStream))
+                        using (var jr = new JsonTextReader(sr))
+                        {
+                            var data = JObject.Load(jr);
+                            var details = data["videoDetails"];
+                            string title = details?["title"]?.ToString() ?? "";
+                            string author = details?["author"]?.ToString() ?? "";
+                            if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(author)) return null;
+                            return Tuple.Create(title, author);
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested) throw;
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Search YouTube Music for genuine 1:1 square album art (googleusercontent.com).
         /// </summary>
         public static async Task<string> GetSquareArtworkForTrackAsync(string title, string artist, string fallbackUrl = "")

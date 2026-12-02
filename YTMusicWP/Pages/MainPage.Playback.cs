@@ -2862,14 +2862,6 @@ namespace YTMusicWP
                     _lastInScale = null;
                     _lastOutContainer = null;
                     _lastOutScale = null;
-
-                    for (int i = 0; i < currentLyrics.Count; i++)
-                    {
-                        var container = targetListView.ContainerFromIndex(i) as FrameworkElement;
-                        if (container == null) continue;
-                        if (container.RenderTransform is Windows.UI.Xaml.Media.ScaleTransform) container.RenderTransform = null;
-                        if (container.Opacity != 1.0) container.Opacity = 1.0;
-                    }
                 }
                 
                 ScrollViewer scrollViewer = null;

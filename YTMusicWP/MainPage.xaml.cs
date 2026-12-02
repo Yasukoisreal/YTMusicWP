@@ -828,7 +828,7 @@ namespace YTMusicWP
 
                 // [OPT-8] Parallel file I/O — independent operations run concurrently
                 await Task.WhenAll(LoadFavoritesAsync(), LoadHistoryAsync(), LoadPlaylistsAsync(),
-                    LoadYouTubePlaylistsCacheAsync(), LoadYouTubeSubscriptionsCacheAsync());
+                    LoadYouTubePlaylistsCacheAsync(), LoadYouTubeSubscriptionsCacheAsync(), LoadMixesCacheAsync());
                 await LoadDownloadsAsync(); // depends on filesystem scan, runs after
 
                 SyncBackgroundPlayer();
@@ -865,6 +865,13 @@ namespace YTMusicWP
                     // Plays logged while the app was closed go to Last.fm; new releases of followed artists show on Home
                     AfterStartupSettles(15000, ScrobblePendingLastFm);
                     AfterStartupSettles(20000, CheckNewReleasesAsync);
+                    AfterStartupSettles(18000, () =>
+                    {
+                        if (Services.AppUpdateService.AutoCheckEnabled)
+                        {
+                            var ignoredUpdate = CheckForAppUpdateAsync(userInitiated: false);
+                        }
+                    });
                 }
 
                 // Handle Secondary Tile deep link

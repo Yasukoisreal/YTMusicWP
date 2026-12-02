@@ -16,7 +16,7 @@ namespace YTMusicWP
 
         // ── Display layers (Canvas.ZIndex in MainPage.xaml) ──
         // Back closes whatever is on top, so the checks below follow this order, top first:
-        //   300 Login  ·  280 Create playlist / Add to playlist  ·  270 Live debug  ·  265 Comments  ·  260 Song credits
+        //   300 Login  ·  285 App update  ·  280 Create playlist / Add to playlist  ·  270 Live debug  ·  265 Comments  ·  260 Song credits
         //   250 Artist picker / Now Playing menu  ·  200 Track actions sheet
         //   120 Fullscreen lyrics  ·  100 Now Playing  ·  96 nav bar  ·  90 Create sheet
         //    75 Listen Together  ·  55 Samples  ·  50/51 Playlist + Artist (last opened on top)  ·  50 Mood, Settings
@@ -29,6 +29,11 @@ namespace YTMusicWP
             {
                 e.Handled = true;
                 CloseLoginWeb_Click(null, null);
+            }
+            else if (AppUpdateDialog != null && AppUpdateDialog.IsOpen)
+            {
+                e.Handled = true;
+                AppUpdateDialog.Close();
             }
             else if (CreatePlaylistDialog.Visibility == Visibility.Visible)
             {
@@ -188,6 +193,8 @@ namespace YTMusicWP
 
         private void NavSearch_Click(object sender, RoutedEventArgs e) { SwitchTab(1); EnsureMoodsAndGenresLoaded(); }
 
+        private void NavMix_Click(object sender, RoutedEventArgs e) { SwitchTab(MixTab); }
+
         private void NavLibrary_Click(object sender, RoutedEventArgs e)
         {
             SwitchTab(2);
@@ -197,6 +204,17 @@ namespace YTMusicWP
             if (LibraryPanel.SubscriptionsListView.ItemsSource == null)
                 LibraryPanel.SubscriptionsListView.ItemsSource = _youtubeSubscriptions;
             RefreshLibraryList();
+        }
+
+        private void UpdateMixTabVisibility()
+        {
+            bool showMix = InnerTubeClient.HasCookieAuth;
+            if (NavMixColumn != null)
+                NavMixColumn.Width = showMix ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (NavMixButton != null)
+                NavMixButton.Visibility = showMix ? Visibility.Visible : Visibility.Collapsed;
+            if (!showMix && _currentTab == MixTab)
+                SwitchTab(0);
         }
 
         private void CloseTabOverlays()
@@ -234,6 +252,8 @@ namespace YTMusicWP
             SuggestionPopup.Visibility = Visibility.Collapsed;
         }
 
+        private const int MixTab = 4;
+
         private void SwitchTab(int tab)
         {
             if (_currentTab == tab)
@@ -252,15 +272,20 @@ namespace YTMusicWP
             // Leaving the Samples tab stops its video (and resumes the main player if Samples paused it)
             if (_shortsIsOpen) CloseShortsView();
             // Fade-in animation for active panel
-            var panels = new FrameworkElement[] { HomePanel, SearchPanel, LibraryPanel };
+            var panels = new FrameworkElement[] { HomePanel, SearchPanel, LibraryPanel, null, MixForYouPanel };
             for (int i = 0; i < panels.Length; i++)
             {
+                if (panels[i] == null) continue;
                 if (i == tab)
                 {
                     Services.MotionHelper.FadeIn(panels[i], Services.MotionHelper.ShortMs, Services.MotionHelper.TabRise);
                     if (tab == 0)
                     {
                         EnsureHomePullTimer();
+                    }
+                    else if (tab == MixTab)
+                    {
+                        var ignoredMix = OpenMixTabAsync(false);
                     }
                 }
                 else
@@ -281,8 +306,11 @@ namespace YTMusicWP
             NavSamplesIcon.Fill = (tab == SamplesTab) ? _navActiveBrush : _navInactiveBrush;
             NavSamplesText.Foreground = (tab == SamplesTab) ? _navActiveBrush : _navInactiveBrush;
 
+            if (NavMixIcon != null) NavMixIcon.Fill = (tab == MixTab) ? _navActiveBrush : _navInactiveBrush;
+            if (NavMixText != null) NavMixText.Foreground = (tab == MixTab) ? _navActiveBrush : _navInactiveBrush;
+
             if (tab == SamplesTab) OpenSamplesTab();
-            Services.MemoryHelper.Mark(tab == 0 ? "Home" : tab == 1 ? "Search" : tab == 2 ? "Library" : "Samples");
+            Services.MemoryHelper.Mark(tab == 0 ? "Home" : tab == 1 ? "Search" : tab == 2 ? "Library" : tab == MixTab ? "Mix" : "Samples");
 
             if (Services.MemoryHelper.IsLowMemoryDevice)
             {
@@ -339,38 +367,18 @@ namespace YTMusicWP
         }
 
         private readonly Services.MotionGroup _createMotion = new Services.MotionGroup();
-        private const double CreateIconOpenScale = 18.0 / 14.0;
 
         private void OpenCreateSheet()
         {
             _createSheetOpen = true;
-            var circleT = Services.MotionHelper.EnsureTransform(NavCreateCircle);
             if (CreateBottomSheet.Visibility != Visibility.Visible)
             {
                 CreateBottomSheet.Opacity = 0;
                 CreateBottomSheet.SheetTransform.Y = 200;
             }
-            if (NavCreateCircle.Visibility != Visibility.Visible)
-            {
-                NavCreateCircle.Opacity = 0;
-                circleT.ScaleX = 0.4;
-                circleT.ScaleY = 0.4;
-            }
             CreateBottomSheet.Visibility = Visibility.Visible;
-            NavCreateCircle.Visibility = Visibility.Visible;
 
-            // Hide text, icon -> black on the white disc
-            NavCreateText.Visibility = Visibility.Collapsed;
-            NavCreateIcon.Fill = _libChipActiveTextBrush; // cached Black brush
-
-            // + turns into x and grows while the disc blooms behind it and the menu card rises
             _createMotion.Animate(Services.MotionHelper.EnterMs, Windows.UI.Xaml.Media.Animation.EasingMode.EaseOut, null,
-                Services.MotionHelper.To(NavCreateTransform, "Rotation", 45),
-                Services.MotionHelper.To(NavCreateTransform, "ScaleX", CreateIconOpenScale),
-                Services.MotionHelper.To(NavCreateTransform, "ScaleY", CreateIconOpenScale),
-                Services.MotionHelper.To(NavCreateCircle, "Opacity", 1),
-                Services.MotionHelper.To(circleT, "ScaleX", 1),
-                Services.MotionHelper.To(circleT, "ScaleY", 1),
                 Services.MotionHelper.To(CreateBottomSheet.SheetTransform, "Y", 0),
                 Services.MotionHelper.To(CreateBottomSheet, "Opacity", 1));
         }
@@ -378,23 +386,11 @@ namespace YTMusicWP
         private void CloseCreateSheet()
         {
             _createSheetOpen = false;
-            var circleT = Services.MotionHelper.EnsureTransform(NavCreateCircle);
-
-            // Show text, icon -> gray
-            NavCreateText.Visibility = Visibility.Visible;
-            NavCreateIcon.Fill = _navInactiveBrush;
 
             _createMotion.Animate(Services.MotionHelper.ExitMs, Windows.UI.Xaml.Media.Animation.EasingMode.EaseIn, () =>
                 {
                     CreateBottomSheet.Visibility = Visibility.Collapsed;
-                    NavCreateCircle.Visibility = Visibility.Collapsed;
                 },
-                Services.MotionHelper.To(NavCreateTransform, "Rotation", 0),
-                Services.MotionHelper.To(NavCreateTransform, "ScaleX", 1),
-                Services.MotionHelper.To(NavCreateTransform, "ScaleY", 1),
-                Services.MotionHelper.To(NavCreateCircle, "Opacity", 0),
-                Services.MotionHelper.To(circleT, "ScaleX", 0.4),
-                Services.MotionHelper.To(circleT, "ScaleY", 0.4),
                 Services.MotionHelper.To(CreateBottomSheet.SheetTransform, "Y", 200),
                 Services.MotionHelper.To(CreateBottomSheet, "Opacity", 0));
         }

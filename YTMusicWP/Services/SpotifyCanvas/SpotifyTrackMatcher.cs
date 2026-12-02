@@ -28,12 +28,25 @@ namespace YTMusicWP.Services.SpotifyCanvas
 
         private static readonly HashSet<string> FeaturingWords = new HashSet<string>(StringComparer.Ordinal)
         {
-            "feat", "ft", "featuring"
+            "feat", "ft", "featuring", "mukana"
         };
 
         private static readonly HashSet<string> DecorationWords = new HashSet<string>(StringComparer.Ordinal)
         {
-            "official", "video", "audio", "lyric", "lyrics", "mv", "hd", "visualizer"
+            "official", "video", "audio", "lyric", "lyrics", "mv", "hd", "visualizer", "visualiser"
+        };
+
+        // Used ONLY inside (...) / [...] / trailing " - ..." segments so ordinary song titles in Vietnamese/Italian/etc.
+        // containing common words like "lời", "bài", "hát", "nhạc", "bản", "con", "with", "với" are never stripped.
+        private static readonly HashSet<string> BracketDecorationWords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "official", "video", "music", "audio", "lyric", "lyrics", "mv", "m", "v", "hd", "4k", "8k", "with",
+            "visualizer", "visualiser", "explicit", "clean", "track", "topic", "ncs", "release", "version", "ver", "original",
+            "chính", "thức", "âm", "thanh", "nhạc", "lời", "bài", "hát", "ca", "có", "với", "phiên", "bản", "gốc", "trình", "hiển", "thị", "hình", "ảnh",
+            "ufficiale", "musicale", "testo", "canzone", "con", "originale", "versione",
+            "oficial", "vídeo", "áudio", "clipe", "letra", "música", "versión", "versão", "com",
+            "officiel", "officielle", "clip", "vidéo", "paroles", "chanson", "avec",
+            "offiziell", "offizielles", "musikvideo", "songtext", "liedtext", "mit"
         };
 
         private static readonly HashSet<string> VersionWords = new HashSet<string>(StringComparer.Ordinal)
@@ -44,13 +57,57 @@ namespace YTMusicWP.Services.SpotifyCanvas
             "nightcore", "orchestral"
         };
 
+        private static readonly Regex TopicSuffixRegex = new Regex(
+            @"\s*-\s*(?:Topic|Chủ\s+đề|Argomento|Thème|Thema|Tema|Temat|Onderwerp|Topik|Konu|Тема|トピック|주제|主题|主題|หัวข้อ)$",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex ArtistSplitRegex = new Regex(
+            @"\s*(?:,|&|\bx\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bcùng\s+với\b|\bhợp\s+tác\s+với\b|\bhợp\s+tác\s+cùng\b|\bvà\b|\bmukana\b|\bund\b|\bdan\b|\bи\b|合作音乐人:\s*|和)\s*",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex BracketSegmentRegex = new Regex(
+            @"[\(\[（【]([^\)\]）】]*)[\)\]）】]");
+
+        private static readonly Regex BracketFeaturingPrefixRegex = new Regex(
+            @"^\s*(?:feat\.?|ft\.?|featuring|cùng\s+với|hợp\s+tác\s+với|hợp\s+tác\s+cùng|kết\s+hợp\s+với|góp\s+giọng|với|with|con|mukana|com|avec|mit|bersama|при\s+участии|с\s+участии|с\s+участием|合作音乐人\s*:?)(?:(?:\s+|:\s*)(.*))?$",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex InlineFeaturingPrefixRegex = new Regex(
+            @"\b(?:feat\.?|ft\.?|featuring|cùng\s+với|hợp\s+tác\s+với|hợp\s+tác\s+cùng|mukana|合作音乐人:?)\s*",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex InlineLocalizedFeaturingTailRegex = new Regex(
+            @"(?:^|\s)(?:cùng\s+với|hợp\s+tác\s+với|hợp\s+tác\s+cùng|合作音乐人:?)\b.*$",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex TrailingDashSuffixRegex = new Regex(
+            @"\s+-\s+([^\-]+)$");
+
+        private static readonly Regex ConnectorCleanupRegex = new Regex(
+            @"( và | & | и | e | und |, |和| dan)",
+            RegexOptions.IgnoreCase);
+
+        private static readonly KeyValuePair<Regex, string>[] LocalizedVersionReplacements = new[]
+        {
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:nhạc\s+không\s+lời|không\s+lời|strumentale)\b", RegexOptions.IgnoreCase), " instrumental "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:biểu\s+diễn\s+trực\s+tiếp|trực\s+tiếp|dal\s+vivo|en\s+vivo|ao\s+vivo|en\s+directo|en\s+direct)\b", RegexOptions.IgnoreCase), " live "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:bản\s+phối\s+lại|phối\s+lại)\b", RegexOptions.IgnoreCase), " remix "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:hát\s+lại)\b", RegexOptions.IgnoreCase), " cover "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:acustico|acustica|acoustique|acústico|acústica)\b", RegexOptions.IgnoreCase), " acoustic "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:làm\s+chậm)\b", RegexOptions.IgnoreCase), " slowed "),
+            new KeyValuePair<Regex, string>(new Regex(@"\b(?:tăng\s+tốc)\b", RegexOptions.IgnoreCase), " sped ")
+        };
+
         public static IList<string> SplitArtists(string channelName)
         {
             if (string.IsNullOrWhiteSpace(channelName))
                 return new List<string>();
 
-            string cleaned = Regex.Replace(channelName, @"\s*-\s*Topic$", string.Empty, RegexOptions.IgnoreCase).Trim();
-            string[] parts = Regex.Split(cleaned, @"\s*(?:,|&|\bx\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b)\s*", RegexOptions.IgnoreCase);
+            string cleaned = TopicSuffixRegex.Replace(channelName, string.Empty).Trim();
+            if (cleaned.Length > 4 && cleaned.EndsWith("VEVO", StringComparison.Ordinal))
+                cleaned = cleaned.Substring(0, cleaned.Length - 4).Trim();
+
+            string[] parts = ArtistSplitRegex.Split(cleaned);
             var list = new List<string>(parts.Length);
             for (int i = 0; i < parts.Length; i++)
             {
@@ -64,13 +121,14 @@ namespace YTMusicWP.Services.SpotifyCanvas
         {
             IList<string> artists = SplitArtists(channelName);
             string firstArtist = artists.Count > 0 ? artists[0] : string.Empty;
+            string cleanedTitle = CleanTitleForSearch(title ?? string.Empty);
             string raw = string.IsNullOrEmpty(firstArtist)
-                ? (title ?? string.Empty)
-                : ((title ?? string.Empty) + " " + firstArtist);
+                ? cleanedTitle
+                : (string.IsNullOrEmpty(cleanedTitle) ? firstArtist : (cleanedTitle + " " + firstArtist));
 
-            string q = Regex.Replace(raw, @"\((feat\.|ft\.|cùng với|con|mukana|com|avec|合作音乐人:\s*) ", " ", RegexOptions.IgnoreCase);
-            q = Regex.Replace(q, @"( và | & | и | e | und |, |和| dan)", " ", RegexOptions.IgnoreCase);
-            q = Regex.Replace(q, @"[()\[\]]", "");
+            string q = InlineFeaturingPrefixRegex.Replace(raw, " ");
+            q = ConnectorCleanupRegex.Replace(q, " ");
+            q = Regex.Replace(q, @"[()\[\]（）【】]", "");
             q = q.Replace(".", " ");
             return Regex.Replace(q, @"\s+", " ").Trim();
         }
@@ -152,8 +210,14 @@ namespace YTMusicWP.Services.SpotifyCanvas
 
         private static HashSet<string> TrackVersionTags(string text)
         {
+            string canonical = text ?? string.Empty;
+            for (int i = 0; i < LocalizedVersionReplacements.Length; i++)
+            {
+                canonical = LocalizedVersionReplacements[i].Key.Replace(canonical, LocalizedVersionReplacements[i].Value);
+            }
+
             var tags = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string w in Words(text))
+            foreach (string w in Words(canonical))
             {
                 if (VersionWords.Contains(w)) tags.Add(w);
             }
@@ -162,8 +226,9 @@ namespace YTMusicWP.Services.SpotifyCanvas
 
         private static HashSet<string> TitleWords(string title)
         {
+            string cleaned = CleanTitleForMatching(title ?? string.Empty);
             var set = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string w in Words(title))
+            foreach (string w in Words(cleaned))
             {
                 if (FeaturingWords.Contains(w)) break;
                 if (!DecorationWords.Contains(w)) set.Add(w);
@@ -171,10 +236,146 @@ namespace YTMusicWP.Services.SpotifyCanvas
             return set;
         }
 
+        private static string CleanTitleForSearch(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+
+            string result = BracketSegmentRegex.Replace(title, m =>
+            {
+                string inner = m.Groups[1].Value;
+                if (IsAllDecorationWords(Words(inner)))
+                    return " ";
+
+                Match featMatch = BracketFeaturingPrefixRegex.Match(inner);
+                if (featMatch.Success)
+                {
+                    string rest = featMatch.Groups[1].Value.Trim();
+                    return string.IsNullOrEmpty(rest) ? " " : (" " + rest + " ");
+                }
+                return StripDecorationBracketInner(inner);
+            });
+
+            result = StripTrailingDecorationDash(result);
+            return Regex.Replace(result, @"\s+", " ").Trim();
+        }
+
+        private static string CleanTitleForMatching(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+
+            string result = BracketSegmentRegex.Replace(title, m =>
+            {
+                string inner = m.Groups[1].Value;
+                if (BracketFeaturingPrefixRegex.IsMatch(inner))
+                    return " ";
+
+                string canonical = inner;
+                for (int i = 0; i < LocalizedVersionReplacements.Length; i++)
+                {
+                    canonical = LocalizedVersionReplacements[i].Key.Replace(canonical, LocalizedVersionReplacements[i].Value);
+                }
+                return StripDecorationBracketInner(canonical);
+            });
+
+            result = StripTrailingDecorationDash(result);
+            result = InlineLocalizedFeaturingTailRegex.Replace(result, string.Empty);
+            for (int i = 0; i < LocalizedVersionReplacements.Length; i++)
+            {
+                result = LocalizedVersionReplacements[i].Key.Replace(result, LocalizedVersionReplacements[i].Value);
+            }
+            return result;
+        }
+
+        private static bool IsAllDecorationWords(List<string> words)
+        {
+            if (words == null || words.Count == 0) return false;
+            for (int i = 0; i < words.Count; i++)
+            {
+                if (!BracketDecorationWords.Contains(words[i])) return false;
+            }
+            return true;
+        }
+
+        private static string StripDecorationBracketInner(string inner)
+        {
+            List<string> words = Words(inner);
+            if (words.Count == 0) return " ";
+
+            bool allDecoration = true;
+            bool hasVersion = false;
+            for (int i = 0; i < words.Count; i++)
+            {
+                string w = words[i];
+                if (VersionWords.Contains(w)) hasVersion = true;
+                if (!BracketDecorationWords.Contains(w)) allDecoration = false;
+            }
+
+            if (allDecoration) return " ";
+
+            if (hasVersion)
+            {
+                var kept = new List<string>(words.Count);
+                for (int i = 0; i < words.Count; i++)
+                {
+                    string w = words[i];
+                    if (!BracketDecorationWords.Contains(w))
+                        kept.Add(w);
+                }
+                return kept.Count > 0 ? (" " + string.Join(" ", kept) + " ") : " ";
+            }
+
+            return " " + inner + " ";
+        }
+
+        private static string StripTrailingDecorationDash(string title)
+        {
+            string current = title;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                Match dash = TrailingDashSuffixRegex.Match(current);
+                if (!dash.Success) break;
+                List<string> tailWords = Words(dash.Groups[1].Value);
+                if (tailWords.Count == 0) break;
+
+                bool allDecoration = true;
+                for (int i = 0; i < tailWords.Count; i++)
+                {
+                    if (!BracketDecorationWords.Contains(tailWords[i]))
+                    {
+                        allDecoration = false;
+                        break;
+                    }
+                }
+                if (!allDecoration) break;
+                current = current.Substring(0, dash.Index).TrimEnd();
+            }
+            return current;
+        }
+
         private static bool SameName(string a, string b)
         {
-            return Dice(new HashSet<string>(Words(a), StringComparer.Ordinal),
-                        new HashSet<string>(Words(b), StringComparer.Ordinal)) >= MinNameSimilarity;
+            if (Dice(new HashSet<string>(Words(a), StringComparer.Ordinal),
+                     new HashSet<string>(Words(b), StringComparer.Ordinal)) >= MinNameSimilarity)
+            {
+                return true;
+            }
+
+            string ca = CompactAlnum(a);
+            string cb = CompactAlnum(b);
+            return ca.Length >= 3 && string.Equals(ca, cb, StringComparison.Ordinal);
+        }
+
+        private static string CompactAlnum(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            string lower = text.ToLowerInvariant();
+            var sb = new StringBuilder(lower.Length);
+            for (int i = 0; i < lower.Length; i++)
+            {
+                char ch = lower[i];
+                if (char.IsLetterOrDigit(ch)) sb.Append(ch);
+            }
+            return sb.ToString();
         }
 
         private static float Dice(HashSet<string> a, HashSet<string> b)

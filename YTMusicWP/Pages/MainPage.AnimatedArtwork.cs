@@ -29,7 +29,7 @@ namespace YTMusicWP
     {
         private MediaElement _artworkVideo;
         private CanvasVideoComponent.CanvasVideoPlayer _artworkPlayer;
-        private Image _artworkImage;
+        private SwapChainPanel _artworkCanvasPanel;
         private string _artworkVideoId;
         private CancellationTokenSource _artworkCts;
         private DispatcherTimer _artworkRevealTimer;
@@ -175,6 +175,7 @@ namespace YTMusicWP
                     bool revealed = SpotifyCanvasStage.Opacity >= 1 && onPlayerPage;
                     if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = revealed ? 0 : 1;
                     if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = revealed ? 0 : 1;
+                    UpdateBackdropVisibilityForCanvas(revealed);
                 }
                 try
                 {
@@ -193,6 +194,7 @@ namespace YTMusicWP
                 bool revealed = SpotifyCanvasStage.Opacity >= 1 && onPlayerPage;
                 if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = revealed ? 0 : 1;
                 if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = revealed ? 0 : 1;
+                UpdateBackdropVisibilityForCanvas(revealed);
             }
             try
             {
@@ -228,16 +230,15 @@ namespace YTMusicWP
             if (_artworkIsSpotifyCanvas)
             {
                 string localPath = ResolveLocalMediaPath(url);
-                var img = new Image
+                var panel = new SwapChainPanel
                 {
-                    Stretch = Stretch.UniformToFill,
                     IsHitTestVisible = false,
                     Opacity = 1
                 };
                 var player = new CanvasVideoComponent.CanvasVideoPlayer();
                 player.FirstFrameRendered += ArtworkPlayer_FirstFrameRendered;
                 player.PlaybackFailed += ArtworkPlayer_PlaybackFailed;
-                _artworkImage = img;
+                _artworkCanvasPanel = panel;
                 _artworkPlayer = player;
                 _artworkVideoId = videoId;
                 HostArtworkVideo();
@@ -252,7 +253,7 @@ namespace YTMusicWP
                 bool opened = false;
                 try
                 {
-                    opened = await player.OpenAsync(localPath, ArtworkTargetPixels(), img);
+                    opened = await player.OpenAsync(localPath, Math.Min(360, ArtworkTargetPixels()), panel);
                 }
                 catch
                 {
@@ -300,7 +301,7 @@ namespace YTMusicWP
         /// <summary>Puts the video over the cover of the current style, or fullscreen in SpotifyCanvasStage for Spotify Canvas.</summary>
         private void HostArtworkVideo()
         {
-            FrameworkElement visual = (FrameworkElement)_artworkVideo ?? _artworkImage;
+            FrameworkElement visual = (FrameworkElement)_artworkVideo ?? _artworkCanvasPanel;
             if (visual == null) return;
 
             var fade = EnsureArtworkFade();
@@ -335,6 +336,7 @@ namespace YTMusicWP
                 SpotifyCanvasStage.Opacity = 0;
                 SpotifyCanvasStage.Visibility = Visibility.Collapsed;
             }
+            UpdateBackdropVisibilityForCanvas(false);
             if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = 1;
             if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = 1;
 
@@ -378,22 +380,62 @@ namespace YTMusicWP
             SizeArtworkVideo();
         }
 
+        private void SpotifyCanvasStage_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (_artworkIsSpotifyCanvas) SizeArtworkVideo();
+        }
+
         private void SizeArtworkVideo()
         {
-            FrameworkElement visual = (FrameworkElement)_artworkVideo ?? _artworkImage;
+            FrameworkElement visual = (FrameworkElement)_artworkVideo ?? _artworkCanvasPanel;
             if (visual == null) return;
 
             if (_artworkIsSpotifyCanvas && SpotifyCanvasStage != null)
             {
-                visual.Width = double.NaN;
-                visual.Height = double.NaN;
-                visual.Margin = new Thickness(0);
-                visual.HorizontalAlignment = HorizontalAlignment.Stretch;
-                visual.VerticalAlignment = VerticalAlignment.Stretch;
+                double stageW = SpotifyCanvasStage.ActualWidth > 0
+                    ? SpotifyCanvasStage.ActualWidth
+                    : (NowPlayingView != null && NowPlayingView.ActualWidth > 0 ? NowPlayingView.ActualWidth : Window.Current.Bounds.Width);
+                double stageH = SpotifyCanvasStage.ActualHeight > 0
+                    ? SpotifyCanvasStage.ActualHeight
+                    : (NowPlayingView != null && NowPlayingView.ActualHeight > 0 ? NowPlayingView.ActualHeight : Window.Current.Bounds.Height);
+                double vidW = _artworkPlayer != null ? _artworkPlayer.SwapWidth : (_artworkVideo != null ? _artworkVideo.NaturalVideoWidth : 0);
+                double vidH = _artworkPlayer != null ? _artworkPlayer.SwapHeight : (_artworkVideo != null ? _artworkVideo.NaturalVideoHeight : 0);
 
-                double totalH = NowPlayingView != null && NowPlayingView.ActualHeight > 0
-                    ? NowPlayingView.ActualHeight
-                    : Window.Current.Bounds.Height;
+                visual.Margin = new Thickness(0);
+                if (visual == _artworkCanvasPanel && stageW > 0 && stageH > 0 && vidW > 0 && vidH > 0)
+                {
+                    double fillScale = Math.Max(stageW / vidW, stageH / vidH);
+                    visual.Width = vidW;
+                    visual.Height = vidH;
+                    visual.HorizontalAlignment = HorizontalAlignment.Center;
+                    visual.VerticalAlignment = VerticalAlignment.Center;
+                    visual.RenderTransformOrigin = new Point(0.5, 0.5);
+                    visual.RenderTransform = new ScaleTransform { ScaleX = fillScale, ScaleY = fillScale };
+                }
+                else if (stageW > 0 && stageH > 0 && vidW > 0 && vidH > 0)
+                {
+                    double fillScale = Math.Max(stageW / vidW, stageH / vidH);
+                    visual.Width = Math.Ceiling(vidW * fillScale);
+                    visual.Height = Math.Ceiling(vidH * fillScale);
+                    visual.HorizontalAlignment = HorizontalAlignment.Center;
+                    visual.VerticalAlignment = VerticalAlignment.Center;
+                    visual.RenderTransform = null;
+                }
+                else
+                {
+                    visual.Width = double.NaN;
+                    visual.Height = double.NaN;
+                    visual.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    visual.VerticalAlignment = VerticalAlignment.Stretch;
+                    visual.RenderTransform = null;
+                }
+
+                if (stageW > 0 && stageH > 0)
+                {
+                    SpotifyCanvasStage.Clip = new RectangleGeometry { Rect = new Rect(0, 0, stageW, stageH) };
+                }
+
+                double totalH = stageH > 0 ? stageH : Window.Current.Bounds.Height;
                 if (totalH > 0)
                 {
                     if (SpotifyCanvasTopScrim != null) SpotifyCanvasTopScrim.Height = Math.Round(totalH * 0.22);
@@ -734,10 +776,10 @@ namespace YTMusicWP
             if (_artworkRevealTimer != null) _artworkRevealTimer.Stop();
             var video = _artworkVideo;
             var player = _artworkPlayer;
-            var img = _artworkImage;
+            var canvasPanel = _artworkCanvasPanel;
             _artworkVideo = null;
             _artworkPlayer = null;
-            _artworkImage = null;
+            _artworkCanvasPanel = null;
             _artworkVideoId = null;
             _artworkIsSpotifyCanvas = false;
             if (SpotifyCanvasStage != null)
@@ -745,6 +787,7 @@ namespace YTMusicWP
                 SpotifyCanvasStage.Opacity = 0;
                 SpotifyCanvasStage.Visibility = Visibility.Collapsed;
             }
+            UpdateBackdropVisibilityForCanvas(false);
             if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = 1;
             if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = 1;
             if (player != null)
@@ -754,11 +797,10 @@ namespace YTMusicWP
                 try { player.Stop(); } catch { }
                 try { player.Dispose(); } catch { }
             }
-            if (img != null)
+            if (canvasPanel != null)
             {
-                img.Source = null;
-                var imgParent = img.Parent as Panel;
-                if (imgParent != null) imgParent.Children.Remove(img);
+                var panelParent = canvasPanel.Parent as Panel;
+                if (panelParent != null) panelParent.Children.Remove(canvasPanel);
             }
             if (video != null)
             {
@@ -786,15 +828,36 @@ namespace YTMusicWP
             }
         }
 
+        private void UpdateBackdropVisibilityForCanvas(bool canvasRevealed)
+        {
+            if (canvasRevealed)
+            {
+                if (DefaultNowPlayingBackground != null) DefaultNowPlayingBackground.Visibility = Visibility.Collapsed;
+                if (AppleMusicBackdrop != null) AppleMusicBackdrop.Visibility = Visibility.Collapsed;
+                if (AppleMusicWash != null) AppleMusicWash.Visibility = Visibility.Collapsed;
+                if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var amVis = _isAppleMusicStyle ? Visibility.Visible : Visibility.Collapsed;
+            var spVis = _isAppleMusicStyle ? Visibility.Collapsed : Visibility.Visible;
+            if (DefaultNowPlayingBackground != null) DefaultNowPlayingBackground.Visibility = spVis;
+            if (AppleMusicBackdrop != null) AppleMusicBackdrop.Visibility = amVis;
+            if (AppleMusicWash != null) AppleMusicWash.Visibility = amVis;
+            if (AppleMusicMeshBackdrop != null) AppleMusicMeshBackdrop.Visibility = amVis;
+        }
+
         private void ArtworkPlayer_FirstFrameRendered(CanvasVideoComponent.CanvasVideoPlayer sender)
         {
             if (sender == null || sender != _artworkPlayer) return;
+            SizeArtworkVideo();
             if (SpotifyCanvasStage != null && IsArtworkOnScreen())
             {
                 SpotifyCanvasStage.Visibility = Visibility.Visible;
                 SpotifyCanvasStage.Opacity = 1;
                 if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = 0;
                 if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = 0;
+                UpdateBackdropVisibilityForCanvas(true);
                 StartCanvasControlsAutoHideIfActive();
             }
         }
@@ -857,6 +920,7 @@ namespace YTMusicWP
                         SpotifyCanvasStage.Opacity = 1;
                         if (AppleMusicArtworkGrid != null) AppleMusicArtworkGrid.Opacity = 0;
                         if (DefaultNowPlayingArtwork != null) DefaultNowPlayingArtwork.Opacity = 0;
+                        UpdateBackdropVisibilityForCanvas(true);
                         StartCanvasControlsAutoHideIfActive();
                     }
                     _artworkRevealTimer.Stop();
