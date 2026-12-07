@@ -17,7 +17,11 @@
                 <TranslateTransform x:Name="CreateSheetTransform" Y="200"/>
             </Border.RenderTransform>
             <StackPanel>
-                <!-- Option 1: Create Playlist -->
+                <!-- Drag handle & Sheet Title (SimpMusic style) -->
+                <Border Width="40" Height="4" CornerRadius="2" Background="#55FFFFFF" HorizontalAlignment="Center" Margin="0,2,0,10"/>
+                <TextBlock x:Uid="Create_SheetTitle" Text="Create" FontSize="17" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+
+                <!-- Option 1: Local Playlist -->
                 <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Playlist_Click">
                     <Grid Margin="6,6">
                         <Grid.ColumnDefinitions>
@@ -30,14 +34,14 @@
                             </Viewbox>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <TextBlock x:Uid="Create_Playlist" Text="Playlist" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
-                            <TextBlock x:Uid="Create_PlaylistDesc" Text="Create a playlist with songs or podcast episodes" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Uid="Create_Playlist" Text="Local playlist" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
+                            <TextBlock x:Uid="Create_PlaylistDesc" Text="Create a playlist with your favorite songs" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
                 </Button>
 
-                <!-- Option 2: Collaborative Playlist -->
-                <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Collab_Click">
+                <!-- Option 2: Radio -->
+                <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Radio_Click">
                     <Grid Margin="6,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -45,50 +49,34 @@
                         </Grid.ColumnDefinitions>
                         <Border Width="48" Height="48" CornerRadius="24" Background="#3E3E3E">
                             <Viewbox Width="20" Height="20">
-                                <Path Fill="White" Stretch="Uniform" Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
+                                <Path Fill="White" Stretch="Uniform" Data="M12,12 C13.1,12 14,11.1 14,10 C14,8.9 13.1,8 12,8 C10.9,8 10,8.9 10,10 C10,11.1 10.9,12 12,12 Z M12,14 C11.45,14 11,14.45 11,15 L11,22 L13,22 L13,15 C13,14.45 12.55,14 12,14 Z M8.5,10 C8.5,8.07 10.07,6.5 12,6.5 C13.93,6.5 15.5,8.07 15.5,10 C15.5,10.89 15.16,11.7 14.61,12.31 L16.03,13.73 C16.95,12.75 17.5,11.44 17.5,10 C17.5,6.96 15.04,4.5 12,4.5 C8.96,4.5 6.5,6.96 6.5,10 C6.5,11.44 7.05,12.75 7.97,13.73 L9.39,12.31 C8.84,11.7 8.5,10.89 8.5,10 Z M5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 C19,12.14 18.04,14.05 16.53,15.33 L17.95,16.75 C19.83,15.11 21,12.7 21,10 C21,5.03 16.97,1 12,1 C7.03,1 3,5.03 3,10 C3,12.7 4.17,15.11 6.05,16.75 L7.47,15.33 C5.96,14.05 5,12.14 5,10 Z"/>
                             </Viewbox>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <TextBlock x:Uid="Create_Collab" Text="Collaborative playlist" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
-                            <TextBlock x:Uid="Create_CollabDesc" Text="Create a playlist together with friends" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Uid="Create_Radio" Text="Radio" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
+                            <TextBlock x:Uid="Create_RadioDesc" Text="Build your own radio station from artists, songs and genres" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
                 </Button>
 
-                <!-- Option 3: Blend -->
-                <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Blend_Click">
-                    <Grid Margin="6,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Width="48" Height="48" CornerRadius="24" Background="#3E3E3E">
-                            <Viewbox Width="20" Height="20">
-                                <Path Fill="White" Stretch="Uniform" Data="M12,3 C7.03,3 3,7.03 3,12 C3,16.97 7.03,21 12,21 C16.97,21 21,16.97 21,12 C21,7.03 16.97,3 12,3 Z M12,5 C13.66,5 15.17,5.58 16.38,6.53 L12,10.91 L7.62,6.53 C8.83,5.58 10.34,5 12,5 Z M5,12 C5,10.34 5.58,8.83 6.53,7.62 L10.91,12 L6.53,16.38 C5.58,15.17 5,13.66 5,12 Z M12,19 C10.34,19 8.83,18.42 7.62,17.47 L12,13.09 L16.38,17.47 C15.17,18.42 13.66,19 12,19 Z M17.47,16.38 L13.09,12 L17.47,7.62 C18.42,8.83 19,10.34 19,12 C19,13.66 18.42,15.17 17.47,16.38 Z"/>
-                            </Viewbox>
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <TextBlock x:Uid="Create_Blend" Text="Blend" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
-                            <TextBlock x:Uid="Create_BlendDesc" Text="Create a playlist that combines music tastes with friends" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Grid>
-                </Button>
-
-                <!-- Option 4: Listen Together -->
+                <!-- Option 3: Listen Together -->
                 <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="ListenTogether_Click">
                     <Grid Margin="6,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="48" Height="48" CornerRadius="24" Background="#3E3E3E">
-                            <Viewbox Width="20" Height="20">
-                                <Path Fill="White" Stretch="Uniform" Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
-                            </Viewbox>
-                        </Border>
+                        <Grid Width="48" Height="48">
+                            <Border Width="48" Height="48" CornerRadius="24" Background="#3E3E3E">
+                                <Viewbox Width="20" Height="20">
+                                    <Path Fill="White" Stretch="Uniform" Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
+                                </Viewbox>
+                            </Border>
+                            <Ellipse x:Name="ListenTogetherLiveDot" Width="12" Height="12" Fill="#FF1DB954" Stroke="#FF282828" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        </Grid>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
                             <TextBlock x:Uid="Create_ListenTogether" Text="Listen Together" FontSize="16" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White"/>
-                            <TextBlock x:Uid="Create_ListenTogetherDesc" Text="Listen to music together with friends in real-time" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ListenTogetherDescText" x:Uid="Create_ListenTogetherDesc" Text="Listen to music together with friends in real-time" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
                 </Button>

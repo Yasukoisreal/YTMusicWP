@@ -264,7 +264,7 @@ namespace AudioPlayerTask
             try
             {
                 var localSettingsValues = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                bool enableOlmp = true;
+                bool enableOlmp = false;
                 if (localSettingsValues.ContainsKey("EnableOlmpServer"))
                 {
                     try { enableOlmp = Convert.ToBoolean(localSettingsValues["EnableOlmpServer"]); } catch { }
@@ -922,23 +922,37 @@ namespace AudioPlayerTask
         /// LÃƒÂ¡Ã‚ÂºÃ‚Â¥y visitorData ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â cache + LocalSettings + sw.js_data endpoint (~2KB, an toÃƒÆ’Ã‚Â n RAM cho background task)
         /// </summary>
         private static string _cachedVisitorData = null;
+        private static DateTime _vdExpiryUtc = DateTime.MinValue;
+
+        private static void InvalidateVisitorDataCache()
+        {
+            _cachedVisitorData = null;
+            _vdExpiryUtc = DateTime.MinValue;
+            try
+            {
+                var settings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                settings.Remove("CachedVisitorData");
+                settings.Remove("CachedVisitorDataExpiry");
+            }
+            catch { }
+        }
 
         private async Task<string> GetVisitorDataAsync(string videoId = null)
         {
-            if (!string.IsNullOrEmpty(_cachedVisitorData))
+            if (!string.IsNullOrEmpty(_cachedVisitorData) && DateTime.UtcNow < _vdExpiryUtc)
                 return _cachedVisitorData;
 
             try
             {
                 var settings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                if (settings.ContainsKey("CachedVisitorData"))
+                string savedVd = settings.ContainsKey("CachedVisitorData") ? settings["CachedVisitorData"] as string : null;
+                string expiryStr = settings.ContainsKey("CachedVisitorDataExpiry") ? settings["CachedVisitorDataExpiry"]?.ToString() : null;
+                string validVd = FormatSelector.GetValidCachedToken(savedVd, expiryStr, DateTime.UtcNow);
+                if (!string.IsNullOrEmpty(validVd) && validVd.StartsWith("Cg"))
                 {
-                    string savedVd = settings["CachedVisitorData"] as string;
-                    if (!string.IsNullOrEmpty(savedVd) && savedVd.StartsWith("Cg"))
-                    {
-                        _cachedVisitorData = savedVd;
-                        return savedVd;
-                    }
+                    _cachedVisitorData = validVd;
+                    _vdExpiryUtc = DateTime.UtcNow.AddHours(2);
+                    return validVd;
                 }
             }
             catch { }
@@ -947,18 +961,21 @@ namespace AudioPlayerTask
             if (!string.IsNullOrEmpty(vd))
             {
                 _cachedVisitorData = vd;
+                _vdExpiryUtc = DateTime.UtcNow.AddHours(2);
                 try
                 {
-                    Windows.Storage.ApplicationData.Current.LocalSettings.Values["CachedVisitorData"] = vd;
+                    var settings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                    settings["CachedVisitorData"] = vd;
+                    settings["CachedVisitorDataExpiry"] = _vdExpiryUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
                 catch { }
                 return vd;
             }
 
             // Guaranteed fallback: valid base visitorData to prevent null and Google Workspace blocks
-            const string DEFAULT_VISITOR_DATA = "CgtaRHNGQkVnZlZXcyie1_3UBjIKCgJVUxIEGgAgaA%3D%3D";
-            _cachedVisitorData = DEFAULT_VISITOR_DATA;
-            return DEFAULT_VISITOR_DATA;
+            _cachedVisitorData = FormatSelector.DefaultVisitorData;
+            _vdExpiryUtc = DateTime.UtcNow.AddMinutes(5);
+            return FormatSelector.DefaultVisitorData;
         }
 
         private async Task<string> FetchVisitorDataFromSwJs()
@@ -1179,37 +1196,46 @@ namespace AudioPlayerTask
             return "SAPISIDHASH " + timestamp + "_" + hash;
         }
 
-        private async Task<string> ResolveViaInnerTubeDirectAsync(string videoId)
+        private async Task<string> ResolveViaInnerTubeDirectAsync(string videoId, bool allowSabr = true)
         {
             string initVd = await GetVisitorDataAsync(videoId);
             _innerTubeDebug = "vd:" + (!string.IsNullOrEmpty(initVd) ? "OK" : "NULL");
 
-            if (_isCurrentTrackLive)
+            if (_isCurrentTrackLive && allowSabr)
             {
                 // Ưu tiên cao nhất cho livestream: VISIONOS với poToken (client 101) - hỗ trợ SABR ngay lập tức
                 string liveUrl = await TryInnerTubeClient(videoId, "VISIONOS", "1.02", "101", "Apple", "RealityDevice14,1", "visionOS", "1.0.2.21O209",
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", true, null, null, "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc");
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", true, null, null, "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc", allowSabr);
                 if (!string.IsNullOrEmpty(liveUrl)) return liveUrl;
 
                 // Dự phòng 1: WEB_REMIX với poToken (client 67)
                 liveUrl = await TryInnerTubeClient(videoId, "WEB_REMIX", "1.20260304.03.00", "67", "Windows", "PC", "Windows", "10",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", true, null, null, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30");
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", true, null, null, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30", allowSabr);
                 if (!string.IsNullOrEmpty(liveUrl)) return liveUrl;
 
                 // Dự phòng 2: VISIONOS không poToken
                 liveUrl = await TryInnerTubeClient(videoId, "VISIONOS", "1.02", "101", "Apple", "RealityDevice14,1", "visionOS", "1.0.2.21O209",
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", false);
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", false, null, null, null, allowSabr);
                 if (!string.IsNullOrEmpty(liveUrl)) return liveUrl;
             }
             
             // 0. InnerTube ANDROID v20.49.37 (Ưu tiên số 1 - không bị bóp băng thông/throttling, lấy itag 18)
             string url = await TryInnerTubeClient(videoId, "ANDROID", "20.49.37", "3", "Nokia", "LumiaWP", "Android", "11",
-                "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip", false);
+                "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip", false, null, null, null, allowSabr);
             if (!string.IsNullOrEmpty(url)) return url;
+
+            if (!_isCurrentTrackLive && !string.Equals(initVd, FormatSelector.DefaultVisitorData, StringComparison.Ordinal))
+            {
+                InvalidateVisitorDataCache();
+                _innerTubeDebug += " [retry:defVd]";
+                url = await TryInnerTubeClient(videoId, "ANDROID", "20.49.37", "3", "Nokia", "LumiaWP", "Android", "11",
+                    "com.google.android.youtube/20.49.37 (Linux; U; Android 11) gzip", false, null, null, null, allowSabr, FormatSelector.DefaultVisitorData);
+                if (!string.IsNullOrEmpty(url)) return url;
+            }
 
             // 0.5. InnerTube ANDROID v21.02.35 (Dự phòng phiên bản Android mới nhất Pixel 7)
             url = await TryInnerTubeClient(videoId, "ANDROID", "21.02.35", "3", "Google", "Pixel 7", "Android", "11",
-                "com.google.android.youtube/21.02.35 (Linux; U; Android 11) gzip", false);
+                "com.google.android.youtube/21.02.35 (Linux; U; Android 11) gzip", false, null, null, null, allowSabr);
             if (!string.IsNullOrEmpty(url)) return url;
 
             // 1. Cookie Auth (WEB_REMIX) - 100% bypasses BotGuard if logged in
@@ -1222,40 +1248,43 @@ namespace AudioPlayerTask
                 {
                     string auth = GenerateSAPISIDHash(sapisid);
                     string urlCookie = await TryInnerTubeClient(videoId, "WEB_REMIX", "1.20260304.03.00", "67", "Windows", "PC", "Windows", "10",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", false, cookie, auth, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30");
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", false, cookie, auth, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30", allowSabr);
                     if (!string.IsNullOrEmpty(urlCookie)) return urlCookie;
                 }
             }
 
             // 2. VISIONOS (lấy itag 140 trực tiếp không mã hóa)
             url = await TryInnerTubeClient(videoId, "VISIONOS", "1.02", "101", "Apple", "RealityDevice14,1", "visionOS", "1.0.2.21O209",
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", false);
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", false, null, null, null, allowSabr);
             if (!string.IsNullOrEmpty(url)) return url;
 
             // 3. ANDROID_VR (Meta Oculus Quest - lấy itag 18 và itag 140 trực tiếp)
             url = await TryInnerTubeClient(videoId, "ANDROID_VR", "1.65.10", "28", "Oculus", "Quest 3", "Android", "12",
-                "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12) gzip", false);
+                "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12) gzip", false, null, null, null, allowSabr);
             if (!string.IsNullOrEmpty(url)) return url;
 
-            // 3.5. WEB_REMIX với poToken từ Cloudflare Worker (hỗ trợ SABR không cần cookie)
-            url = await TryInnerTubeClient(videoId, "WEB_REMIX", "1.20260304.03.00", "67", "Windows", "PC", "Windows", "10",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", true, null, null, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30");
-            if (!string.IsNullOrEmpty(url)) return url;
+            if (allowSabr)
+            {
+                // 3.5. WEB_REMIX với poToken từ Cloudflare Worker (hỗ trợ SABR không cần cookie)
+                url = await TryInnerTubeClient(videoId, "WEB_REMIX", "1.20260304.03.00", "67", "Windows", "PC", "Windows", "10",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", true, null, null, "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30", allowSabr);
+                if (!string.IsNullOrEmpty(url)) return url;
 
-            // 4. Fallback cuối cùng: Thử VISIONOS với poToken từ Render server (vượt qua BotGuard)
-            url = await TryInnerTubeClient(videoId, "VISIONOS", "1.02", "101", "Apple", "RealityDevice14,1", "visionOS", "1.0.2.21O209",
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", true, null, null, "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc");
-            if (!string.IsNullOrEmpty(url)) return url;
+                // 4. Fallback cuối cùng: Thử VISIONOS với poToken từ Render server (vượt qua BotGuard)
+                url = await TryInnerTubeClient(videoId, "VISIONOS", "1.02", "101", "Apple", "RealityDevice14,1", "visionOS", "1.0.2.21O209",
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", true, null, null, "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc", allowSabr);
+                if (!string.IsNullOrEmpty(url)) return url;
+            }
 
             return null;
         }
 
         private async Task<string> TryInnerTubeClient(string videoId, string clientName, string clientVersion, 
-            string clientId, string deviceMake, string deviceModel, string osName, string osVersion, string userAgent, bool usePoToken, string cookie = null, string auth = null, string apiKey = null)
+            string clientId, string deviceMake, string deviceModel, string osName, string osVersion, string userAgent, bool usePoToken, string cookie = null, string auth = null, string apiKey = null, bool allowSabr = true, string forcedVisitorData = null)
         {
             try
             {
-                string visitorData = await GetVisitorDataAsync(videoId);
+                string visitorData = !string.IsNullOrEmpty(forcedVisitorData) ? forcedVisitorData : await GetVisitorDataAsync(videoId);
 
                 string poTokenField = "";
                 RemotePoTokenResult tokenInfo = null;
@@ -1311,7 +1340,7 @@ namespace AudioPlayerTask
 
                 string host = (clientName == "WEB_REMIX") ? "https://music.youtube.com" : "https://www.youtube.com";
                 string key = !string.IsNullOrEmpty(apiKey) ? apiKey : (clientName == "IOS" || clientName == "VISIONOS" ? "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc" : (clientName == "WEB_REMIX" ? "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30" : "AIzaSyDSXy9qVx1CzG2S7hYy7G-F6-HQ8_kB4vI"));
-                string playerUrl = host + "/youtubei/v1/player?key=" + key + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig";
+                string playerUrl = host + "/youtubei/v1/player?key=" + key + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,videoDetails";
                 var resolvedPlayer = await SecureDnsResolver.RewriteUrlAsync(playerUrl);
                 string json;
                 using (var content = new Windows.Web.Http.HttpStringContent(
@@ -1430,7 +1459,7 @@ namespace AudioPlayerTask
 
                         // 3. Fallback cho SABR stream: serverAbrStreamingUrl (Ưu tiên số 1 cho livestream thay cho LiveMediaStreamSource)
                         // Bỏ qua client ANDROID vì YouTube yêu cầu DroidGuard attestation sau 30s (SPS code 3)
-                        if (streamingData.ContainsKey("serverAbrStreamingUrl") && clientName != "ANDROID")
+                        if (allowSabr && streamingData.ContainsKey("serverAbrStreamingUrl") && clientName != "ANDROID")
                         {
                             string sabrUrl = streamingData.GetNamedString("serverAbrStreamingUrl");
                             if (!string.IsNullOrEmpty(sabrUrl))
@@ -1460,7 +1489,10 @@ namespace AudioPlayerTask
                                     try
                                     {
                                         var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                                        if (ls.ContainsKey("CachedPoToken")) effectivePo = ls["CachedPoToken"]?.ToString() ?? "";
+                                        string rawPo = ls.ContainsKey("CachedPoToken") ? ls["CachedPoToken"]?.ToString() : null;
+                                        string expiryStr = ls.ContainsKey("CachedPoTokenExpiry") ? ls["CachedPoTokenExpiry"]?.ToString() : null;
+                                        string tokenVd = ls.ContainsKey("CachedPoTokenVd") ? ls["CachedPoTokenVd"]?.ToString() : null;
+                                        effectivePo = FormatSelector.GetValidCachedPoToken(rawPo, expiryStr, tokenVd, visitorData, DateTime.UtcNow) ?? "";
                                     }
                                     catch { }
                                 }
@@ -2312,7 +2344,7 @@ namespace AudioPlayerTask
             }
         }
 
-        private async void PlaySabrTrack(string sabrDescriptor, string vidId, bool isAttestationRetry = false)
+        private async void PlaySabrTrack(string sabrDescriptor, string vidId, bool isAttestationRetry = false, bool isFallbackRetry = false)
         {
             int seq = _playbackSequence;
             try
@@ -2362,9 +2394,64 @@ namespace AudioPlayerTask
                     if (ct.IsCancellationRequested || seq != _playbackSequence) return;
                     if (freshDescriptor != null)
                     {
-                        PlaySabrTrack(freshDescriptor, vidId, true);
+                        PlaySabrTrack(freshDescriptor, vidId, true, isFallbackRetry);
                         return;
                     }
+                }
+
+                if (!preloaded && !isFallbackRetry)
+                {
+                    string firstErr = !string.IsNullOrEmpty(localSabrMss.LastError) ? localSabrMss.LastError : "unknown";
+                    LogLive("[SABR Init Failed] " + firstErr + " -> invalidating caches and retrying direct stream");
+                    try { localSabrMss.Dispose(); } catch { }
+                    InvalidatePoToken();
+                    InvalidateVisitorDataCache();
+
+                    string recoveryUrl = null;
+                    if (!_isCurrentTrackLive)
+                    {
+                        recoveryUrl = await ResolveViaInnerTubeDirectAsync(vidId, allowSabr: false);
+                        if (ct.IsCancellationRequested || seq != _playbackSequence) return;
+                    }
+                    if (string.IsNullOrEmpty(recoveryUrl))
+                    {
+                        string candidateSabr = await ResolveViaInnerTubeDirectAsync(vidId, allowSabr: true);
+                        if (ct.IsCancellationRequested || seq != _playbackSequence) return;
+                        if (!string.IsNullOrEmpty(candidateSabr) &&
+                            !string.Equals(candidateSabr, sabrDescriptor, StringComparison.Ordinal))
+                        {
+                            recoveryUrl = candidateSabr;
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(recoveryUrl))
+                    {
+                        recoveryUrl = PrepareStreamUrl(recoveryUrl);
+                        bool stillCurrent = false;
+                        lock (_playlistLock)
+                        {
+                            stillCurrent = _currentTrackIndex >= 0 && _currentTrackIndex < _videoIdList.Count && _videoIdList[_currentTrackIndex] == vidId;
+                            if (stillCurrent && _currentTrackIndex < _trackList.Count)
+                            {
+                                _trackList[_currentTrackIndex] = recoveryUrl;
+                            }
+                        }
+                        if (!stillCurrent) return;
+
+                        if (recoveryUrl.StartsWith("SABR:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            PlaySabrTrack(recoveryUrl, vidId, true, true);
+                        }
+                        else
+                        {
+                            await PlayUrl(recoveryUrl, vidId);
+                        }
+                        return;
+                    }
+
+                    ReportErrorToUI(YTMusicWP.Services.Loc.F("Err_Sabr", "SABR Error: {0}",
+                        !string.IsNullOrEmpty(firstErr) ? firstErr : YTMusicWP.Services.Loc.T("Err_Unknown", "Unknown error")));
+                    return;
                 }
 
                 if (!preloaded)

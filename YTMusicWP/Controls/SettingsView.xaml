@@ -441,7 +441,7 @@
                                 <TextBlock x:Uid="Settings_OlmpEnable" Text="OLMP Server (port 8088)" Foreground="White" FontSize="15" FontFamily="{StaticResource MontserratSemiBold}"/>
                                 <TextBlock x:Uid="Settings_OlmpEnableDesc" Text="For Two UI lock screen widget &amp; media controls" Foreground="#555" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
-                            <ToggleSwitch x:Name="OlmpServerToggle" x:FieldModifier="internal" Grid.Column="1" IsOn="True" OnContent="" OffContent="" VerticalAlignment="Center"/>
+                            <ToggleSwitch x:Name="OlmpServerToggle" x:FieldModifier="internal" Grid.Column="1" IsOn="False" OnContent="" OffContent="" VerticalAlignment="Center"/>
                         </Grid>
                         <Rectangle Height="1" Fill="#252525" Margin="0,8,0,8"/>
 
@@ -823,7 +823,7 @@
                     <StackPanel>
                         <StackPanel HorizontalAlignment="Center">
                             <TextBlock Text="YTMusicWP" FontSize="22" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="{StaticResource BrandGreenBrush}" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="SettingsVersionText" x:FieldModifier="internal" x:Uid="Settings_Version" Text="Version 2.4.0" FontSize="12" Foreground="#555" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="SettingsVersionText" x:FieldModifier="internal" x:Uid="Settings_Version" Text="Version 2.5.0" FontSize="12" Foreground="#555" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             <TextBlock x:Uid="Settings_AboutTagline" Text="A music streaming client for Windows Phone 8.1" FontSize="12" Foreground="#444" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
                             <TextBlock x:Uid="Settings_MadeWithLove" Text="Made with love" FontSize="11" Foreground="#333" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                         </StackPanel>

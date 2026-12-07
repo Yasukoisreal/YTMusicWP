@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:primitives="using:Windows.UI.Xaml.Controls.Primitives">
 
     <!-- Keyed control styles shared by MainPage (moved out of MainPage.xaml Page.Resources).
          Fonts, implicit styles, converters, DataTemplates and Storyboards stay in MainPage.xaml
@@ -381,6 +382,76 @@
                                 </Thumb.Template>
                             </Thumb>
                         </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Pivot without built-in top title/header vertical reservation (keeps swipe physics intact) -->
+    <Style x:Key="HeaderlessPivotStyle" TargetType="Pivot">
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <Grid/>
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Pivot">
+                    <Grid x:Name="RootElement"
+                          HorizontalAlignment="{TemplateBinding HorizontalAlignment}"
+                          VerticalAlignment="{TemplateBinding VerticalAlignment}"
+                          Background="{TemplateBinding Background}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <ContentControl x:Name="TitleContentControl"
+                                        Visibility="Collapsed"
+                                        Height="0"
+                                        Margin="0"
+                                        Opacity="0"
+                                        IsHitTestVisible="False"
+                                        Content="{TemplateBinding Title}"
+                                        ContentTemplate="{TemplateBinding TitleTemplate}"/>
+                        <ScrollViewer x:Name="ScrollViewer"
+                                      Margin="{TemplateBinding Padding}"
+                                      Grid.Row="1"
+                                      HorizontalSnapPointsType="MandatorySingle"
+                                      HorizontalSnapPointsAlignment="Center"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollMode="Disabled"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      VerticalSnapPointsType="None"
+                                      VerticalContentAlignment="Stretch"
+                                      ZoomMode="Disabled">
+                            <ScrollViewer.Template>
+                                <ControlTemplate TargetType="ScrollViewer">
+                                    <Grid Background="{TemplateBinding Background}">
+                                        <ScrollContentPresenter x:Name="ScrollContentPresenter"
+                                                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                Margin="{TemplateBinding Padding}"/>
+                                    </Grid>
+                                </ControlTemplate>
+                            </ScrollViewer.Template>
+                            <primitives:PivotPanel x:Name="Panel" VerticalAlignment="Stretch">
+                                <primitives:PivotHeaderPanel x:Name="Header" Visibility="Collapsed" Height="0" Opacity="0" IsHitTestVisible="False">
+                                    <primitives:PivotHeaderPanel.RenderTransform>
+                                        <CompositeTransform x:Name="HeaderTranslateTransform" TranslateX="0"/>
+                                    </primitives:PivotHeaderPanel.RenderTransform>
+                                </primitives:PivotHeaderPanel>
+                                <ItemsPresenter x:Name="PivotItemPresenter">
+                                    <ItemsPresenter.RenderTransform>
+                                        <TranslateTransform x:Name="ItemsPresenterTranslateTransform" X="0"/>
+                                    </ItemsPresenter.RenderTransform>
+                                </ItemsPresenter>
+                            </primitives:PivotPanel>
+                        </ScrollViewer>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

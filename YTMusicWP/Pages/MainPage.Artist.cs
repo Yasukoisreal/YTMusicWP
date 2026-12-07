@@ -606,30 +606,62 @@ namespace YTMusicWP
                 return;
             }
 
-            // Open album, single, or playlist
-            string targetId = !string.IsNullOrEmpty(album.BrowseId) ? album.BrowseId : album.PlaylistId;
-            if (!string.IsNullOrEmpty(targetId))
+            // Open album, single, or playlist when browseId is present (Video items carry watchEndpoint.videoId + optional uploads playlistId, never browseId)
+            if (!string.IsNullOrEmpty(album.BrowseId))
             {
-                if (targetId.StartsWith("VL") || targetId.StartsWith("PL"))
-                    OpenYouTubePlaylist(targetId.StartsWith("VL") ? targetId.Substring(2) : targetId, album.Title, album.ThumbnailUrl);
-                else
-                    OpenYouTubePlaylist(targetId, album.Title, album.ThumbnailUrl);
+                string browseTarget = album.BrowseId.StartsWith("VL") ? album.BrowseId.Substring(2) : album.BrowseId;
+                OpenYouTubePlaylist(browseTarget, album.Title, album.ThumbnailUrl);
                 return;
             }
 
-            // Fallback: If it has a videoId, play it!
+            // Playable video / live performance item: prefer VideoId before context PlaylistId so Videos carousel plays the clicked video
             if (!string.IsNullOrEmpty(album.VideoId))
             {
-                var track = new YouTubeTrack
-                {
-                    VideoId = album.VideoId,
-                    Title = album.Title,
-                    ChannelName = ArtistProfileTitle.Text,
-                    ThumbnailUrl = album.ThumbnailUrl
-                };
+                YouTubeTrack clickedTrack = null;
+                ObservableCollection<YouTubeTrack> sectionQueue = null;
+                var group = (sender as FrameworkElement)?.DataContext as ArtistSectionGroup;
+                string artistName = ArtistProfileTitle.Text;
 
-                PlayTrack(track);
+                if (group != null && group.Items != null)
+                {
+                    sectionQueue = new ObservableCollection<YouTubeTrack>();
+                    foreach (var item in group.Items)
+                    {
+                        if (item == null || string.IsNullOrEmpty(item.VideoId)) continue;
+                        var t = new YouTubeTrack
+                        {
+                            VideoId = item.VideoId,
+                            Title = item.Title,
+                            ChannelName = artistName,
+                            ThumbnailUrl = item.ThumbnailUrl
+                        };
+                        sectionQueue.Add(t);
+                        if (object.ReferenceEquals(item, album) || (clickedTrack == null && item.VideoId == album.VideoId))
+                        {
+                            clickedTrack = t;
+                        }
+                    }
+                }
+
+                if (clickedTrack == null)
+                {
+                    clickedTrack = new YouTubeTrack
+                    {
+                        VideoId = album.VideoId,
+                        Title = album.Title,
+                        ChannelName = artistName,
+                        ThumbnailUrl = album.ThumbnailUrl
+                    };
+                }
+
+                PlayTrack(clickedTrack, (sectionQueue != null && sectionQueue.Count > 1) ? sectionQueue : null);
                 return;
+            }
+
+            if (!string.IsNullOrEmpty(album.PlaylistId))
+            {
+                string plTarget = album.PlaylistId.StartsWith("VL") ? album.PlaylistId.Substring(2) : album.PlaylistId;
+                OpenYouTubePlaylist(plTarget, album.Title, album.ThumbnailUrl);
             }
         }
         private void ArtistAbout_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)

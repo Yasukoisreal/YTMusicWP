@@ -1,6 +1,7 @@
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
+using YTMusicWP.Services;
 
 namespace YTMusicWP.Controls
 {
@@ -11,8 +12,7 @@ namespace YTMusicWP.Controls
     public sealed partial class CreateSheet : UserControl
     {
         public event RoutedEventHandler PlaylistClick;
-        public event RoutedEventHandler CollabClick;
-        public event RoutedEventHandler BlendClick;
+        public event RoutedEventHandler RadioClick;
         public event RoutedEventHandler ListenTogetherClick;
 
         public CreateSheet()
@@ -31,19 +31,28 @@ namespace YTMusicWP.Controls
             get { return CreateSheetTransform; }
         }
 
+        public void SetListenTogetherLive(bool live)
+        {
+            if (ListenTogetherLiveDot != null)
+            {
+                ListenTogetherLiveDot.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (ListenTogetherDescText != null)
+            {
+                ListenTogetherDescText.Text = live
+                    ? Loc.T("Create_ListenTogetherLive", "Your room is live")
+                    : Loc.T("Create_ListenTogetherDefault", "Listen to music together with friends in real-time");
+            }
+        }
+
         private void Playlist_Click(object sender, RoutedEventArgs e)
         {
             if (PlaylistClick != null) PlaylistClick(sender, e);
         }
 
-        private void Collab_Click(object sender, RoutedEventArgs e)
+        private void Radio_Click(object sender, RoutedEventArgs e)
         {
-            if (CollabClick != null) CollabClick(sender, e);
-        }
-
-        private void Blend_Click(object sender, RoutedEventArgs e)
-        {
-            if (BlendClick != null) BlendClick(sender, e);
+            if (RadioClick != null) RadioClick(sender, e);
         }
 
         private void ListenTogether_Click(object sender, RoutedEventArgs e)

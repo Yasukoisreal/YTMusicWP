@@ -45,29 +45,29 @@
   <data name="Common_Share.Content" xml:space="preserve">
     <value>Share</value>
   </data>
-  <data name="Create_Blend.Text" xml:space="preserve">
-    <value>Blend</value>
-  </data>
-  <data name="Create_BlendDesc.Text" xml:space="preserve">
-    <value>Create a playlist that combines music tastes with friends</value>
-  </data>
-  <data name="Create_Collab.Text" xml:space="preserve">
-    <value>Collaborative playlist</value>
-  </data>
-  <data name="Create_CollabDesc.Text" xml:space="preserve">
-    <value>Create a playlist together with friends</value>
-  </data>
   <data name="Create_ListenTogether.Text" xml:space="preserve">
     <value>Listen Together</value>
   </data>
   <data name="Create_ListenTogetherDesc.Text" xml:space="preserve">
     <value>Listen to music together with friends in real-time</value>
   </data>
+  <data name="Create_ListenTogetherLive" xml:space="preserve">
+    <value>Your room is live</value>
+  </data>
   <data name="Create_Playlist.Text" xml:space="preserve">
-    <value>Playlist</value>
+    <value>Local playlist</value>
   </data>
   <data name="Create_PlaylistDesc.Text" xml:space="preserve">
-    <value>Create a playlist with songs or podcast episodes</value>
+    <value>Create a playlist with your favorite songs</value>
+  </data>
+  <data name="Create_Radio.Text" xml:space="preserve">
+    <value>Radio</value>
+  </data>
+  <data name="Create_RadioDesc.Text" xml:space="preserve">
+    <value>Build your own radio station from artists, songs and genres</value>
+  </data>
+  <data name="Create_SheetTitle.Text" xml:space="preserve">
+    <value>Create</value>
   </data>
   <data name="Credits_Album.Text" xml:space="preserve">
     <value>ALBUM</value>
@@ -1419,5 +1419,23 @@ Swipe up for the next one.</value>
   </data>
   <data name="Toast_UpdateCheckFailed" xml:space="preserve">
     <value>Update check failed: {0}</value>
+  </data>
+  <data name="RadioBuilder_Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="RadioBuilder_EmptyError.Text" xml:space="preserve">
+    <value>Couldn't load music seeds. Check your connection and try again.</value>
+  </data>
+  <data name="RadioBuilder_LoadError" xml:space="preserve">
+    <value>Couldn't load music seeds. Check your connection and try again.</value>
+  </data>
+  <data name="RadioBuilder_Retry.Content" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="RadioBuilder_Title" xml:space="preserve">
+    <value>Radio</value>
+  </data>
+  <data name="Create_ListenTogetherDefault" xml:space="preserve">
+    <value>Listen to music together with friends in real-time</value>
   </data>
 </root>

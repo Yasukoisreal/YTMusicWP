@@ -73,6 +73,19 @@ namespace YTMusicWP
         private static string _cachedVisitorData = null;
         private static DateTime _vdCacheTime = DateTime.MinValue;
 
+        internal static void InvalidateVisitorDataCache()
+        {
+            _cachedVisitorData = null;
+            _vdCacheTime = DateTime.MinValue;
+            try
+            {
+                var settings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                settings.Remove("CachedVisitorData");
+                settings.Remove("CachedVisitorDataExpiry");
+            }
+            catch { }
+        }
+
         // Region & Language — set from app settings on startup
         public static string CurrentRegion { get; set; } = "US";
         public static string CurrentLanguage { get; set; } = "en";
@@ -186,15 +199,14 @@ namespace YTMusicWP
             try
             {
                 var settings = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                if (settings.ContainsKey("CachedVisitorData"))
+                string rawVd = settings.ContainsKey("CachedVisitorData") ? settings["CachedVisitorData"] as string : null;
+                string expiryStr = settings.ContainsKey("CachedVisitorDataExpiry") ? settings["CachedVisitorDataExpiry"]?.ToString() : null;
+                string validVd = Services.FormatSelector.GetValidCachedToken(rawVd, expiryStr, DateTime.UtcNow);
+                if (!string.IsNullOrEmpty(validVd) && validVd.StartsWith("Cg"))
                 {
-                    string savedVd = settings["CachedVisitorData"] as string;
-                    if (!string.IsNullOrEmpty(savedVd) && savedVd.StartsWith("Cg"))
-                    {
-                        _cachedVisitorData = savedVd;
-                        _vdCacheTime = DateTime.Now;
-                        return savedVd;
-                    }
+                    _cachedVisitorData = validVd;
+                    _vdCacheTime = DateTime.Now;
+                    return validVd;
                 }
             }
             catch { }
@@ -222,7 +234,13 @@ namespace YTMusicWP
                             {
                                 _cachedVisitorData = vd;
                                 _vdCacheTime = DateTime.Now;
-                                try { Windows.Storage.ApplicationData.Current.LocalSettings.Values["CachedVisitorData"] = vd; } catch { }
+                                try
+                                {
+                                    var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
+                                    ls["CachedVisitorData"] = vd;
+                                    ls["CachedVisitorDataExpiry"] = DateTime.UtcNow.AddHours(2).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                }
+                                catch { }
                                 return vd;
                             }
                         }
@@ -233,8 +251,7 @@ namespace YTMusicWP
 
             if (string.IsNullOrEmpty(_cachedVisitorData))
             {
-                const string DEFAULT_VISITOR_DATA = "CgtaRHNGQkVnZlZXcyie1_3UBjIKCgJVUxIEGgAgaA%3D%3D";
-                _cachedVisitorData = DEFAULT_VISITOR_DATA;
+                _cachedVisitorData = Services.FormatSelector.DefaultVisitorData;
                 _vdCacheTime = DateTime.Now;
             }
 

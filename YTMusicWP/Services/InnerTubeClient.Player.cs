@@ -283,6 +283,8 @@ namespace YTMusicWP
                 clientsToTry = liveClients;
             }
 
+            bool retriedDefaultVd = false;
+
             foreach (var client in clientsToTry)
             {
                 if (isLive && (client.ClientName == "ANDROID" || client.ClientName == "ANDROID_VR"))
@@ -291,12 +293,16 @@ namespace YTMusicWP
                 if (client.RequireCookie && !HasCookieAuth)
                     continue; // Bỏ qua nếu client yêu cầu cookie mà chưa đăng nhập
 
-                string vd = defaultVd;
-                string currentPoToken = null;
-
-                try
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
-                    LastResolveDebug += " [" + client.ClientName + (client.SupportsPoToken ? "+po" : "") + "]";
+                    string vd = attempt == 1 ? Services.FormatSelector.DefaultVisitorData : defaultVd;
+                    string currentPoToken = null;
+
+                    try
+                    {
+                        do
+                        {
+                            LastResolveDebug += " [" + client.ClientName + (client.SupportsPoToken ? "+po" : "") + "]";
 
                     if (client.SupportsPoToken)
                     {
@@ -361,7 +367,7 @@ namespace YTMusicWP
                     string requestBody = bodyObj.ToString(Formatting.None);
 
                     string playerHost = client.ClientName == "WEB_REMIX" ? "https://music.youtube.com" : "https://www.youtube.com";
-                    string playerUrl = playerHost + "/youtubei/v1/player?key=" + client.ApiKey + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,captions,playbackTracking";
+                    string playerUrl = playerHost + "/youtubei/v1/player?key=" + client.ApiKey + "&prettyPrint=false&fields=playabilityStatus,streamingData,playerConfig,captions,playbackTracking,videoDetails";
 
                     JObject data = null;
                     string cookie = _cookieString;
@@ -387,7 +393,7 @@ namespace YTMusicWP
                                 if (!resp.IsSuccessStatusCode)
                                 {
                                     LastResolveDebug += " H" + (int)resp.StatusCode;
-                                    continue;
+                                    break;
                                 }
                                 using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                                 using (var sr = new StreamReader(netStream))
@@ -421,7 +427,7 @@ namespace YTMusicWP
                                 if (!resp.IsSuccessStatusCode)
                                 {
                                     LastResolveDebug += " H" + (int)resp.StatusCode;
-                                    continue;
+                                    break;
                                 }
                                 using (var iStream = await resp.Content.ReadAsInputStreamAsync().AsTask().ConfigureAwait(false))
                                 using (var netStream = iStream.AsStreamForRead())
@@ -442,7 +448,7 @@ namespace YTMusicWP
                     {
                         if (!string.IsNullOrEmpty(reason))
                             LastResolveDebug += " r:" + reason.Substring(0, Math.Min(20, reason.Length));
-                        continue;
+                        break;
                     }
 
                     // DeepClone detaches captions from the full /player JObject so streamingData/playerConfig can be collected.
@@ -508,7 +514,7 @@ namespace YTMusicWP
                             LastResolveDebug += " i18:OK";
                             return PrepareStreamUrl(muxed.Url);
                         }
-                        continue; // no progressive video from this client, try the next one
+                        break; // no progressive video from this client, try the next one
                     }
 
                     var qualityPref = Services.AudioQualityPreference.Auto;
@@ -531,9 +537,12 @@ namespace YTMusicWP
                         return PrepareStreamUrl(bestFormat.Url);
                     }
 
-                    // Nếu không có candidateFormats nhưng có serverAbrUrl -> đây là livestream!
-                    // Đánh dấu isLive = true để bỏ qua các client Android ở các vòng lặp sau.
-                    if (!isLive && candidateFormats.Count == 0 && !string.IsNullOrEmpty(serverAbrUrl))
+                    // Only mark as live when actual live indicators are present (not merely because VOD formats use SABR/cipher).
+                    string hlsManifestUrl = data["streamingData"]?["hlsManifestUrl"]?.ToString();
+                    string dashManifestUrl = data["streamingData"]?["dashManifestUrl"]?.ToString();
+                    bool vidLive = data["videoDetails"]?["isLive"]?.Value<bool>() == true;
+                    bool vidLiveContent = data["videoDetails"]?["isLiveContent"]?.Value<bool>() == true;
+                    if (!isLive && Services.FormatSelector.IsLiveStreamingData(serverAbrUrl, hlsManifestUrl, dashManifestUrl, vidLive, vidLiveContent))
                     {
                         isLive = true;
                         LastResolveDebug += " (live)";
@@ -555,7 +564,10 @@ namespace YTMusicWP
                             try
                             {
                                 var ls = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-                                if (ls.ContainsKey("CachedPoToken")) effectivePo = ls["CachedPoToken"]?.ToString() ?? "";
+                                string rawPo = ls.ContainsKey("CachedPoToken") ? ls["CachedPoToken"]?.ToString() : null;
+                                string expiryStr = ls.ContainsKey("CachedPoTokenExpiry") ? ls["CachedPoTokenExpiry"]?.ToString() : null;
+                                string tokenVd = ls.ContainsKey("CachedPoTokenVd") ? ls["CachedPoTokenVd"]?.ToString() : null;
+                                effectivePo = Services.FormatSelector.GetValidCachedPoToken(rawPo, expiryStr, tokenVd, vd, DateTime.UtcNow) ?? "";
                             }
                             catch { }
                         }
@@ -623,10 +635,22 @@ namespace YTMusicWP
                     */
 
                     LastResolveDebug += " NOURL";
-                }
-                catch (Exception ex)
-                {
-                    LastResolveDebug += " EX:" + ex.Message.Substring(0, Math.Min(25, ex.Message.Length));
+                        } while (false);
+                    }
+                    catch (Exception ex)
+                    {
+                        LastResolveDebug += " EX:" + ex.Message.Substring(0, Math.Min(25, ex.Message.Length));
+                    }
+
+                    if (isLive || retriedDefaultVd || client.ClientName != "ANDROID" ||
+                        string.Equals(vd, Services.FormatSelector.DefaultVisitorData, StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+                    retriedDefaultVd = true;
+                    InvalidateVisitorDataCache();
+                    defaultVd = Services.FormatSelector.DefaultVisitorData;
+                    LastResolveDebug += " [retry:defVd]";
                 }
             }
 
@@ -1248,7 +1272,7 @@ namespace YTMusicWP
 
             try
             {
-                string vd = await GetVisitorDataAsync();
+                string vd = await GetVisitorDataAsync().ConfigureAwait(false);
                 var body = new JObject
                 {
                     ["context"] = BuildMusicContext(vd),
@@ -1258,63 +1282,8 @@ namespace YTMusicWP
                 };
 
                 string apiUrl = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
-                var data = await PostInnerTubeAsync(apiUrl, body, true);
-                if (data == null) return list;
-
-                var items = data.SelectToken("$..playlistPanelRenderer.contents") as JArray;
-                if (items != null)
-                {
-                    foreach (var item in items)
-                    {
-                        var renderer = item["playlistPanelVideoRenderer"];
-                        if (renderer != null)
-                        {
-                            string vid = renderer["videoId"]?.ToString();
-                            string title = renderer.SelectToken("title.runs[0].text")?.ToString()
-                                        ?? renderer.SelectToken("title.simpleText")?.ToString() ?? "";
-
-                            string artist = "";
-                            var bylineRuns = renderer.SelectToken("shortBylineText.runs") as JArray
-                                         ?? renderer.SelectToken("longBylineText.runs") as JArray;
-                            if (bylineRuns != null && bylineRuns.Count > 0)
-                            {
-                                var artistList = new List<string>();
-                                foreach (var run in bylineRuns)
-                                {
-                                    string text = run["text"]?.ToString();
-                                    if (!string.IsNullOrWhiteSpace(text) && text != " • " && !text.Contains("views") && !text.Contains("likes"))
-                                    {
-                                        artistList.Add(text.Trim());
-                                    }
-                                }
-                                artist = artistList.Count > 0 ? string.Join(", ", artistList) : bylineRuns[0]["text"]?.ToString() ?? "";
-                            }
-                            else
-                            {
-                                artist = renderer.SelectToken("shortBylineText.simpleText")?.ToString()
-                                      ?? renderer.SelectToken("longBylineText.simpleText")?.ToString() ?? "";
-                            }
-
-                            string thumb = "";
-                            var thumbs = renderer.SelectToken("thumbnail.thumbnails") as JArray;
-                            if (thumbs != null && thumbs.Count > 0)
-                            {
-                                thumb = thumbs[thumbs.Count - 1]["url"]?.ToString() ?? "";
-                            }
-
-                            if (!string.IsNullOrEmpty(vid) && !string.IsNullOrEmpty(title))
-                            {
-                                list.Add(new YouTubeTrack
-                                {
-                                    VideoId = vid,
-                                    Title = title,
-                                    ChannelName = string.IsNullOrEmpty(artist) ? "Unknown Artist" : artist,
-                                    ThumbnailUrl = thumb
-                                });
-                            }
-                        }
-                    }
-                }
+                var data = await PostInnerTubeAsync(apiUrl, body, true).ConfigureAwait(false);
+                ParseNextPlaylistPanelTracks(data, list);
             }
             catch (Exception ex)
             {
@@ -1322,6 +1291,125 @@ namespace YTMusicWP
             }
 
             return list;
+        }
+
+        /// <summary>
+        /// Fetch tracks for an arbitrary radio/mix playlistId (such as Radio Builder `RDAT...` IDs)
+        /// via `/next` when `/browse VL...` has no browse page (for example genre-only radios).
+        /// </summary>
+        public static async Task<List<YouTubeTrack>> GetRadioTracksByPlaylistIdAsync(string radioPlaylistId, int targetTrackCount = 45)
+        {
+            var list = new List<YouTubeTrack>();
+            if (string.IsNullOrEmpty(radioPlaylistId)) return list;
+
+            try
+            {
+                string vd = await GetVisitorDataAsync().ConfigureAwait(false);
+                string apiUrl = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
+                string continuation = null;
+
+                for (int page = 0; page < 3 && list.Count < targetTrackCount; page++)
+                {
+                    JObject data = null;
+                    if (HasCookieAuth)
+                    {
+                        var extra = new JObject { ["playlistId"] = radioPlaylistId, ["isAudioOnly"] = true };
+                        if (!string.IsNullOrEmpty(continuation)) extra["continuation"] = continuation;
+                        try
+                        {
+                            data = await CookieInnerTubePostAsync("next", extra, "WEB_REMIX", "1.20260304.03.00").ConfigureAwait(false);
+                        }
+                        catch { data = null; }
+                        if (data != null && (data["_error"] != null || data["error"] != null))
+                        {
+                            data = null;
+                        }
+                    }
+
+                    if (data == null)
+                    {
+                        var body = new JObject
+                        {
+                            ["context"] = BuildMusicContext(vd),
+                            ["playlistId"] = radioPlaylistId,
+                            ["isAudioOnly"] = true
+                        };
+                        if (!string.IsNullOrEmpty(continuation)) body["continuation"] = continuation;
+                        data = await PostInnerTubeAsync(apiUrl, body, true).ConfigureAwait(false);
+                    }
+
+                    if (data == null) break;
+                    int before = list.Count;
+                    ParseNextPlaylistPanelTracks(data, list);
+                    continuation = data.SelectToken("$..playlistPanelRenderer.continuations[0].nextRadioContinuationData.continuation")?.ToString()
+                                ?? data.SelectToken("$..playlistPanelRenderer.continuations[0].nextContinuationData.continuation")?.ToString();
+                    if (string.IsNullOrEmpty(continuation) || list.Count == before) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[InnerTube] GetRadioTracksByPlaylistIdAsync error: " + ex.Message);
+            }
+
+            return list;
+        }
+
+        private static void ParseNextPlaylistPanelTracks(JObject data, List<YouTubeTrack> list)
+        {
+            if (data == null || list == null) return;
+
+            var items = data.SelectToken("$..playlistPanelRenderer.contents") as JArray;
+            if (items == null) return;
+
+            foreach (var item in items)
+            {
+                var renderer = item["playlistPanelVideoRenderer"];
+                if (renderer == null) continue;
+
+                string vid = renderer["videoId"]?.ToString();
+                string title = renderer.SelectToken("title.runs[0].text")?.ToString()
+                            ?? renderer.SelectToken("title.simpleText")?.ToString() ?? "";
+
+                string artist = "";
+                var bylineRuns = renderer.SelectToken("shortBylineText.runs") as JArray
+                             ?? renderer.SelectToken("longBylineText.runs") as JArray;
+                if (bylineRuns != null && bylineRuns.Count > 0)
+                {
+                    var artistList = new List<string>();
+                    foreach (var run in bylineRuns)
+                    {
+                        string text = run["text"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(text) && text != " • " && !text.Contains("views") && !text.Contains("likes"))
+                        {
+                            artistList.Add(text.Trim());
+                        }
+                    }
+                    artist = artistList.Count > 0 ? string.Join(", ", artistList) : bylineRuns[0]["text"]?.ToString() ?? "";
+                }
+                else
+                {
+                    artist = renderer.SelectToken("shortBylineText.simpleText")?.ToString()
+                          ?? renderer.SelectToken("longBylineText.simpleText")?.ToString() ?? "";
+                }
+
+                string thumb = "";
+                var thumbs = renderer.SelectToken("thumbnail.thumbnails") as JArray;
+                if (thumbs != null && thumbs.Count > 0)
+                {
+                    thumb = thumbs[thumbs.Count - 1]["url"]?.ToString() ?? "";
+                }
+
+                if (!string.IsNullOrEmpty(vid) && !string.IsNullOrEmpty(title))
+                {
+                    list.Add(new YouTubeTrack
+                    {
+                        VideoId = vid,
+                        Title = title,
+                        ChannelName = string.IsNullOrEmpty(artist) ? "Unknown Artist" : artist,
+                        ThumbnailUrl = thumb
+                    });
+                }
+            }
         }
 
         /// <summary>

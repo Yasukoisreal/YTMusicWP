@@ -86,6 +86,26 @@ namespace YTMusicWP
                     }
                 }
 
+                // 1b. Genre-only Radio Builder IDs (`RDATG...E`) have no /browse page -> go straight to /next (skip 4 wasted /browse attempts)
+                if (string.IsNullOrEmpty(continuationToken))
+                {
+                    string cleanGenreRdat = playlistId.StartsWith("VL", StringComparison.OrdinalIgnoreCase)
+                        ? playlistId.Substring(2)
+                        : playlistId;
+                    if (cleanGenreRdat.StartsWith("RDATG", StringComparison.Ordinal))
+                    {
+                        var rdatTracks = await GetRadioTracksByPlaylistIdAsync(cleanGenreRdat).ConfigureAwait(false);
+                        if (rdatTracks != null && rdatTracks.Count > 0)
+                        {
+                            result.Title = "Radio";
+                            result.Subtitle = rdatTracks.Count + " tracks";
+                            result.ThumbnailUrl = rdatTracks[0].ThumbnailUrl;
+                            result.Tracks = rdatTracks;
+                            return result;
+                        }
+                    }
+                }
+
                 string vd = await GetVisitorDataAsync().ConfigureAwait(false);
                 var body = new JObject
                 {
@@ -193,6 +213,24 @@ namespace YTMusicWP
                                 if (string.IsNullOrEmpty(result.Subtitle)) result.Subtitle = altResult.Subtitle;
                                 result.Tracks = altResult.Tracks;
                                 result.ContinuationToken = altResult.ContinuationToken;
+                            }
+                        }
+                    }
+                    // Fallback 5: Radio Builder IDs (`RDAT...`, especially genre-only `RDATG...E`) have no /browse page -> resolve via /next
+                    if (result.Tracks.Count == 0)
+                    {
+                        string cleanRdatId = playlistId.StartsWith("VL", StringComparison.OrdinalIgnoreCase)
+                            ? playlistId.Substring(2)
+                            : playlistId;
+                        if (cleanRdatId.StartsWith(Services.RadioBuilderRules.Prefix, StringComparison.Ordinal))
+                        {
+                            var rdatTracks = await GetRadioTracksByPlaylistIdAsync(cleanRdatId).ConfigureAwait(false);
+                            if (rdatTracks != null && rdatTracks.Count > 0)
+                            {
+                                result.Tracks = rdatTracks;
+                                if (string.IsNullOrEmpty(result.Title)) result.Title = "Radio";
+                                if (string.IsNullOrEmpty(result.Subtitle)) result.Subtitle = rdatTracks.Count + " tracks";
+                                if (string.IsNullOrEmpty(result.ThumbnailUrl)) result.ThumbnailUrl = rdatTracks[0].ThumbnailUrl;
                             }
                         }
                     }

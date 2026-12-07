@@ -46,6 +46,10 @@ namespace YTMusicWP
 
         public void OpenListenTogetherView()
         {
+            if (CreateBottomSheet != null && CreateBottomSheet.IsOpen)
+            {
+                CloseCreateSheet();
+            }
             if (ListenTogetherView == null) return;
 
             // Pre-fill user name if not set
@@ -92,10 +96,18 @@ namespace YTMusicWP
                 _wasInRoomAsHost = false;
             }
 
-            // 1. Top bar indicator dot + Apple Music Dock capsule segment highlight
+            // 1. Top bar indicator dots + Create sheet live label + Apple Music Dock capsule segment highlight
             if (ListenTogetherActiveDot != null)
             {
                 ListenTogetherActiveDot.Visibility = mgr.InRoom ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (HeaderCreateLiveDot != null)
+            {
+                HeaderCreateLiveDot.Visibility = mgr.InRoom ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (CreateBottomSheet != null && CreateBottomSheet.IsOpen)
+            {
+                CreateBottomSheet.SetListenTogetherLive(mgr.InRoom);
             }
             if (_isAppleMusicStyle)
             {

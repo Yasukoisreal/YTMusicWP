@@ -249,29 +249,29 @@
     <value>Ancora nessun elemento</value>
   </data>
   <!-- Create sheet -->
+  <data name="Create_SheetTitle.Text" xml:space="preserve">
+    <value>Crea</value>
+  </data>
   <data name="Create_Playlist.Text" xml:space="preserve">
-    <value>Playlist</value>
+    <value>Playlist locale</value>
   </data>
   <data name="Create_PlaylistDesc.Text" xml:space="preserve">
-    <value>Crea una playlist con brani o episodi di podcast</value>
+    <value>Crea una playlist con i tuoi brani preferiti</value>
   </data>
-  <data name="Create_Collab.Text" xml:space="preserve">
-    <value>Playlist collaborativa</value>
+  <data name="Create_Radio.Text" xml:space="preserve">
+    <value>Radio</value>
   </data>
-  <data name="Create_CollabDesc.Text" xml:space="preserve">
-    <value>Crea una playlist insieme agli amici</value>
-  </data>
-  <data name="Create_Blend.Text" xml:space="preserve">
-    <value>Blend</value>
-  </data>
-  <data name="Create_BlendDesc.Text" xml:space="preserve">
-    <value>Crea una playlist che unisce i gusti musicali tuoi e dei tuoi amici</value>
+  <data name="Create_RadioDesc.Text" xml:space="preserve">
+    <value>Crea la tua stazione radio da artisti, brani e generi</value>
   </data>
   <data name="Create_ListenTogether.Text" xml:space="preserve">
     <value>Ascolta insieme</value>
   </data>
   <data name="Create_ListenTogetherDesc.Text" xml:space="preserve">
     <value>Ascolta musica con gli amici in tempo reale</value>
+  </data>
+  <data name="Create_ListenTogetherLive" xml:space="preserve">
+    <value>La tua stanza è attiva</value>
   </data>
   <!-- Sign in -->
   <data name="SignIn_Google.Text" xml:space="preserve">
@@ -1209,5 +1209,23 @@ Controlla la connessione e riprova.</value>
   </data>
   <data name="Toast_UpdateCheckFailed" xml:space="preserve">
     <value>Controllo aggiornamenti non riuscito: {0}</value>
+  </data>
+  <data name="RadioBuilder_Done" xml:space="preserve">
+    <value>Fine</value>
+  </data>
+  <data name="RadioBuilder_EmptyError.Text" xml:space="preserve">
+    <value>Impossibile caricare i suggerimenti. Controlla la connessione e riprova.</value>
+  </data>
+  <data name="RadioBuilder_LoadError" xml:space="preserve">
+    <value>Impossibile caricare i suggerimenti. Controlla la connessione e riprova.</value>
+  </data>
+  <data name="RadioBuilder_Retry.Content" xml:space="preserve">
+    <value>Riprova</value>
+  </data>
+  <data name="RadioBuilder_Title" xml:space="preserve">
+    <value>Radio</value>
+  </data>
+  <data name="Create_ListenTogetherDefault" xml:space="preserve">
+    <value>Ascolta musica con gli amici in tempo reale</value>
   </data>
 </root>

@@ -6,6 +6,7 @@
     xmlns:converters="using:YTMusicWP.Converters"
     xmlns:controls="using:YTMusicWP.Controls"
     xmlns:gif="using:XamlAnimatedGif"
+    xmlns:primitives="using:Windows.UI.Xaml.Controls.Primitives"
     RequestedTheme="Dark"
     Background="{StaticResource SurfaceBrush}">
 
@@ -868,11 +869,14 @@
                 </Grid>
                 <TextBlock Grid.Column="1" x:Name="GreetingText" Text="Good evening" FontSize="22" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Button x:Name="HeaderCreateButton" Click="NavCreate_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40" Margin="0,0,2,0" AutomationProperties.Name="Create">
-                        <Viewbox Width="18" Height="18">
-                            <Path Fill="White" Stretch="Uniform" Data="M11,2 L13,2 L13,11 L22,11 L22,13 L13,13 L13,22 L11,22 L11,13 L2,13 L2,11 L11,11 Z"/>
-                        </Viewbox>
-                    </Button>
+                    <Grid Margin="0,0,2,0">
+                        <Button x:Name="HeaderCreateButton" Click="NavCreate_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40" AutomationProperties.Name="Create">
+                            <Viewbox Width="18" Height="18">
+                                <Path Fill="White" Stretch="Uniform" Data="M11,2 L13,2 L13,11 L22,11 L22,13 L13,13 L13,22 L11,22 L11,13 L2,13 L2,11 L11,11 Z"/>
+                            </Viewbox>
+                        </Button>
+                        <Ellipse x:Name="HeaderCreateLiveDot" Width="8" Height="8" Fill="#1DB954" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
                     <Grid Margin="0,0,2,0">
                         <Button Click="OpenListenTogether_Click" Style="{StaticResource IconButtonStyle}" Width="40" Height="40" AutomationProperties.Name="Listen Together">
                             <Viewbox Width="20" Height="20">
@@ -1103,7 +1107,7 @@
                                 </ListView>
 
                                 <!-- ═══════ FOOTER CREDIT ═══════ -->
-                                <TextBlock Text="@2026 YTMusicWP v2.4.0 Yasukoisreal" FontSize="11" Foreground="#555555" HorizontalAlignment="Center" Margin="0,30,0,10"/>
+                                <TextBlock x:Name="HomeFooterCreditText" Text="@2026 YTMusicWP v2.5.0 Yasukoisreal" FontSize="11" Foreground="#555555" HorizontalAlignment="Center" Margin="0,30,0,10"/>
                             </StackPanel>
                         </ListView.Footer>
                     </ListView>
@@ -1476,7 +1480,7 @@
             ClearTempStreamsClick="ClearTempStreams_Click" ExportAllToMusicFolderClick="ExportAllToMusicFolder_Click" RefreshStorageStatsClick="RefreshStorageStats_Click" ListenTogetherClick="OpenListenTogether_Click" LastFmClick="LastFm_Click"/>
 
         <!-- ═══════════════════════════════════ LISTEN TOGETHER VIEW ═══════════════════════════════════ -->
-        <controls:ListenTogetherPanel x:Name="ListenTogetherView" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Canvas.ZIndex="75"
+        <controls:ListenTogetherPanel x:Name="ListenTogetherView" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Canvas.ZIndex="150"
             CloseListenTogetherViewClick="CloseListenTogetherView_Click" LtApproveJoinClick="LtApproveJoin_Click" LtAutoApproveSuggestionsToggleToggled="LtAutoApproveSuggestionsToggle_Toggled"
             LtAutoApproveToggleToggled="LtAutoApproveToggle_Toggled" LtCancelJoinClick="LtCancelJoin_Click" LtCloseSettingsClick="LtCloseSettings_Click"
             LtCodeBoxesTapped="LtCodeBoxes_Tapped" LtConnectClick="LtConnect_Click" LtCopyCodeClick="LtCopyCode_Click"
@@ -1485,6 +1489,10 @@
             LtOpenSettingsClick="LtOpenSettings_Click" LtRejectJoinClick="LtRejectJoin_Click" LtSaveNicknameClick="LtSaveNickname_Click"
             LtSettingsApplyServerClick="LtSettingsApplyServer_Click" LtSettingsCardTapped="LtSettingsCard_Tapped" LtSettingsResetServerClick="LtSettingsResetServer_Click"
             LtShareCodeClick="LtShareCode_Click" LtSyncVolumeToggleToggled="LtSyncVolumeToggle_Toggled"/>
+
+        <!-- ═══════════════════════════════════ RADIO BUILDER VIEW ═══════════════════════════════════ -->
+        <controls:RadioBuilderView x:Name="RadioBuilderPanel" Grid.Row="0" Visibility="Collapsed" Canvas.ZIndex="75"
+            BackRequested="RadioBuilder_BackRequested" RetryRequested="RadioBuilder_RetryRequested" RadioDoneRequested="RadioBuilder_RadioDoneRequested"/>
 
         <!-- ═══════════════════════════════════ PLAYLIST DETAILS ═══════════════════════════════════ -->
         <Grid x:Name="MoodCategoryView" Grid.Row="0" Visibility="Collapsed" Canvas.ZIndex="50" Background="{StaticResource SurfaceBrush}">
@@ -1831,7 +1839,7 @@
 
         <!-- ═══════════════════════════════════ CREATE FLOATING MENU ═══════════════════════════════════ -->
         <controls:CreateSheet x:Name="CreateBottomSheet" Visibility="Collapsed" Canvas.ZIndex="90" Grid.RowSpan="3" Tapped="CloseCreateSheet_Tapped"
-            PlaylistClick="CreateSheet_Playlist_Click" CollabClick="CreateSheet_Collab_Click" BlendClick="CreateSheet_Blend_Click" ListenTogetherClick="OpenListenTogether_Click"/>
+            PlaylistClick="CreateSheet_Playlist_Click" RadioClick="CreateSheet_Radio_Click" ListenTogetherClick="OpenListenTogether_Click"/>
 
         <!-- ═══════════════════════════════════ NOW PLAYING VIEW ═══════════════════════════════════ -->
         <Grid x:Name="NowPlayingView" Background="#FF000000" Visibility="Collapsed" Canvas.ZIndex="100" Grid.RowSpan="3">
@@ -1930,7 +1938,7 @@
                         ManipulationDelta="NowPlayingPull_ManipulationDelta" ManipulationCompleted="NowPlayingPull_ManipulationCompleted">
                     <Border Background="#59FFFFFF" CornerRadius="3" Width="36" Height="5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <Grid x:Name="DefaultNowPlayingHeader" Grid.Row="0" Margin="0,30,0,0" Height="70" Background="Transparent"
+                <Grid x:Name="DefaultNowPlayingHeader" Grid.Row="0" Margin="0,28,0,0" Height="56" Background="Transparent"
                       ManipulationMode="TranslateY" ManipulationStarting="PlayerDrag_ManipulationStarting" ManipulationStarted="NowPlayingPull_ManipulationStarted"
                       ManipulationDelta="NowPlayingPull_ManipulationDelta" ManipulationCompleted="NowPlayingPull_ManipulationCompleted">
                     <Grid.ColumnDefinitions>
@@ -1959,7 +1967,17 @@
                         <Viewbox Width="22" Height="22"><Path Data="M12,16A2,2 0 0,1 10,14A2,2 0 0,1 12,12A2,2 0 0,1 14,14A2,2 0 0,1 12,16M12,10A2,2 0 0,1 10,8A2,2 0 0,1 12,6A2,2 0 0,1 14,8A2,2 0 0,1 12,10M12,22A2,2 0 0,1 10,20A2,2 0 0,1 12,18A2,2 0 0,1 14,20A2,2 0 0,1 12,22Z" Fill="White"/></Viewbox>
                     </Button>
                 </Grid>
-                <Pivot x:Name="NowPlayingPivot" Grid.Row="1" Canvas.ZIndex="20" Foreground="White" Margin="0" SelectionChanged="NowPlayingPivot_SelectionChanged">
+                <Pivot x:Name="NowPlayingPivot" Grid.Row="1" Canvas.ZIndex="20" Style="{StaticResource HeaderlessPivotStyle}" Foreground="White" Margin="0" SelectionChanged="NowPlayingPivot_SelectionChanged">
+                    <Pivot.Resources>
+                        <Style TargetType="primitives:PivotHeaderItem">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Setter Property="Height" Value="0"/>
+                            <Setter Property="MinHeight" Value="0"/>
+                            <Setter Property="FontSize" Value="1"/>
+                            <Setter Property="Margin" Value="0"/>
+                            <Setter Property="Padding" Value="0"/>
+                        </Style>
+                    </Pivot.Resources>
                     <Pivot.HeaderTemplate>
                         <DataTemplate><Grid Height="0" Visibility="Collapsed"/></DataTemplate>
                     </Pivot.HeaderTemplate>
@@ -2174,12 +2192,12 @@
                                         <FontIcon x:Name="AppleMusicRepeatIcon" FontFamily="Segoe UI Symbol" Glyph="&#xE1CD;" Foreground="White" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                 </Grid>
-                                <Grid Margin="1,10,1,10">
+                                <Grid Margin="1,2,1,8">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock x:Uid="Queue_UpNext" Text="UP NEXT" FontSize="14" FontFamily="{StaticResource MontserratBold}" FontWeight="Bold" Foreground="White" CharacterSpacing="50"/>
                                         <TextBlock x:Name="QueueCountText" Text="" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                    <Button x:Uid="Queue_Clear" Content="Clear" Click="QueueClear_Click" Foreground="{StaticResource TextMutedBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" Padding="10,6" MinWidth="44" MinHeight="44" AutomationProperties.Name="Clear queue"/>
+                                    <Button x:Uid="Queue_Clear" Content="Clear" Click="QueueClear_Click" Foreground="{StaticResource TextMutedBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" Padding="10,4" MinWidth="44" MinHeight="36" AutomationProperties.Name="Clear queue"/>
                                 </Grid>
                             </StackPanel>
                             <ListView Grid.Row="1" x:Name="QueueListView" Margin="1,0,1,10" IsItemClickEnabled="True" ItemClick="QueueListView_ItemClick" SelectionMode="None" ItemTemplate="{StaticResource QueueItemTemplate}" ItemContainerStyle="{StaticResource StretchItemStyle}" VirtualizingStackPanel.VirtualizationMode="Recycling" ShowsScrollingPlaceholders="False"/>

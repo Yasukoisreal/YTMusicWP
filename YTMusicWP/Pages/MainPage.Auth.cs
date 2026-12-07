@@ -269,7 +269,7 @@ namespace YTMusicWP
 
                 if (SettingsPanel.OlmpServerToggle != null)
                 {
-                    bool olmpEnabled = SafeGetBool(settings, "EnableOlmpServer", true);
+                    bool olmpEnabled = SafeGetBool(settings, "EnableOlmpServer", false);
                     SettingsPanel.OlmpServerToggle.IsOn = olmpEnabled;
                     SettingsPanel.OlmpServerToggle.Toggled += OlmpServerToggle_Toggled;
                 }
@@ -280,6 +280,10 @@ namespace YTMusicWP
                 {
                     SettingsPanel.SettingsVersionText.Text = Services.Loc.F(
                         "Settings_VersionFormat", "Version {0}", Services.AppUpdateService.GetCurrentVersionString());
+                }
+                if (HomeFooterCreditText != null)
+                {
+                    HomeFooterCreditText.Text = "@2026 YTMusicWP v" + Services.AppUpdateService.GetCurrentVersionString() + " Yasukoisreal";
                 }
                 if (SettingsPanel.AutoCheckUpdateToggle != null)
                 {

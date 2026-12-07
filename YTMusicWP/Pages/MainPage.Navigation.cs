@@ -75,6 +75,18 @@ namespace YTMusicWP
                 e.Handled = true;
                 CloseBottomSheet_Click(null, null);
             }
+            else if (ListenTogetherView != null && ListenTogetherView.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                if (ListenTogetherView.LtSettingsPanel != null && ListenTogetherView.LtSettingsPanel.Visibility == Visibility.Visible)
+                {
+                    LtCloseSettings_Click(null, null);
+                }
+                else
+                {
+                    CloseListenTogetherView_Click(null, null);
+                }
+            }
             else if (FullscreenLyricsView.Visibility == Visibility.Visible)
             {
                 e.Handled = true;
@@ -97,17 +109,10 @@ namespace YTMusicWP
                 e.Handled = true;
                 CloseCreateSheet();
             }
-            else if (ListenTogetherView != null && ListenTogetherView.Visibility == Visibility.Visible)
+            else if (RadioBuilderPanel != null && RadioBuilderPanel.Visibility == Visibility.Visible)
             {
                 e.Handled = true;
-                if (ListenTogetherView.LtSettingsPanel != null && ListenTogetherView.LtSettingsPanel.Visibility == Visibility.Visible)
-                {
-                    LtCloseSettings_Click(null, null);
-                }
-                else
-                {
-                    CloseListenTogetherView_Click(null, null);
-                }
+                HandleRadioBuilderBack();
             }
             else if (_currentTab == SamplesTab)
             {
@@ -244,9 +249,19 @@ namespace YTMusicWP
                 Services.MotionHelper.HideNow(ListenTogetherView);
                 if (ListenTogetherView.LtSettingsPanel != null) Services.MotionHelper.HideNow(ListenTogetherView.LtSettingsPanel);
             }
+            if (RadioBuilderPanel != null && RadioBuilderPanel.Visibility == Visibility.Visible)
+            {
+                _radioBuilderSeq++;
+                Services.MotionHelper.HideNow(RadioBuilderPanel);
+                RadioBuilderPanel.Clear();
+            }
             if (StatsPanel != null && StatsPanel.Visibility == Visibility.Visible)
             {
                 StatsPanel.Close();
+            }
+            if (_createSheetOpen || (CreateBottomSheet != null && CreateBottomSheet.IsOpen))
+            {
+                CloseCreateSheet();
             }
             Services.MotionHelper.HideNow(SettingsPanel);
             SuggestionPopup.Visibility = Visibility.Collapsed;
@@ -323,6 +338,10 @@ namespace YTMusicWP
 
         private async void OpenSettings_Click(object sender, RoutedEventArgs e)
         {
+            if (_createSheetOpen || (CreateBottomSheet != null && CreateBottomSheet.IsOpen))
+            {
+                CloseCreateSheet();
+            }
             Services.MotionHelper.ShowPage(SettingsPanel);
             RefreshLastFmSettings();
             UpdateSpotifyCanvasStatusUI();
@@ -371,6 +390,7 @@ namespace YTMusicWP
         private void OpenCreateSheet()
         {
             _createSheetOpen = true;
+            CreateBottomSheet.SetListenTogetherLive(Services.ListenTogether.ListenTogetherManager.Instance.InRoom);
             if (CreateBottomSheet.Visibility != Visibility.Visible)
             {
                 CreateBottomSheet.Opacity = 0;
@@ -407,18 +427,10 @@ namespace YTMusicWP
             OpenCreatePlaylistDialog_Click(sender, e);
         }
 
-        private async void CreateSheet_Collab_Click(object sender, RoutedEventArgs e)
+        private void CreateSheet_Radio_Click(object sender, RoutedEventArgs e)
         {
             CloseCreateSheet();
-            var dialog = new Windows.UI.Popups.MessageDialog("Collaborative playlists are not yet supported on this platform.", "Coming Soon");
-            await dialog.ShowAsync();
-        }
-
-        private async void CreateSheet_Blend_Click(object sender, RoutedEventArgs e)
-        {
-            CloseCreateSheet();
-            var dialog = new Windows.UI.Popups.MessageDialog("Blend is not yet supported on this platform.", "Coming Soon");
-            await dialog.ShowAsync();
+            OpenRadioBuilderView();
         }
 
     }

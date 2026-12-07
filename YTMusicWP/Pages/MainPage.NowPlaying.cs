@@ -1007,11 +1007,13 @@ namespace YTMusicWP
                 {
                     Grid.SetRow(NowPlayingPivot, 0);
                     Grid.SetRowSpan(NowPlayingPivot, 2);
+                    NowPlayingPivot.Padding = new Thickness(0, 48, 0, 0);
                 }
                 else
                 {
                     Grid.SetRow(NowPlayingPivot, 1);
                     Grid.SetRowSpan(NowPlayingPivot, 1);
+                    NowPlayingPivot.Padding = new Thickness(0);
                 }
             }
 

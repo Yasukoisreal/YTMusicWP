@@ -72,6 +72,7 @@
     <Compile Include="CommentTextTokenizerTests.cs" />
     <Compile Include="LyricsMotionMathTests.cs" />
     <Compile Include="MixForYouRulesTests.cs" />
+    <Compile Include="RadioBuilderRulesTests.cs" />
     <Compile Include="InnerTubeAuthRulesTests.cs" />
     <Compile Include="SpotifyCanvasTests.cs" />
     <Compile Include="PlaybackTrackingHelperTests.cs" />
@@ -81,6 +82,9 @@
     </Compile>
     <Compile Include="..\YTMusicWP\Services\MixForYouRules.cs">
       <Link>Sources\MixForYouRules.cs</Link>
+    </Compile>
+    <Compile Include="..\YTMusicWP\Services\RadioBuilderRules.cs">
+      <Link>Sources\RadioBuilderRules.cs</Link>
     </Compile>
     <Compile Include="..\YTMusicWP\Services\InnerTubeAuthRules.cs">
       <Link>Sources\InnerTubeAuthRules.cs</Link>

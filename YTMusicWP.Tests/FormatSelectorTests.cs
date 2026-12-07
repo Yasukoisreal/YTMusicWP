@@ -167,5 +167,40 @@ namespace YTMusicWP.Tests
             Assert.AreEqual("AAC \u00B7 44.1 kHz", FormatSelector.FormatAudioQualityLabel(18, "video/mp4", 512000, 44100));
             Assert.AreEqual("LIVE", FormatSelector.FormatAudioQualityLabel(0, null, 0, 0, isLive: true));
         }
+
+        [TestMethod]
+        public void GetValidCachedToken_EnforcesNonEmptyAndExpiry()
+        {
+            var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+            string futureTicks = now.AddMinutes(30).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string pastTicks = now.AddMinutes(-1).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            Assert.AreEqual("Cg123", FormatSelector.GetValidCachedToken("Cg123", futureTicks, now));
+            Assert.IsNull(FormatSelector.GetValidCachedToken("Cg123", pastTicks, now));
+            Assert.IsNull(FormatSelector.GetValidCachedToken("Cg123", null, now));
+            Assert.IsNull(FormatSelector.GetValidCachedToken("Cg123", "not-a-number", now));
+            Assert.IsNull(FormatSelector.GetValidCachedToken("", futureTicks, now));
+        }
+
+        [TestMethod]
+        public void GetValidCachedPoToken_RejectsExpiredOrVisitorDataMismatch()
+        {
+            var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+            string futureTicks = now.AddMinutes(30).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            Assert.AreEqual("po123", FormatSelector.GetValidCachedPoToken("po123", futureTicks, "vdA", "vdA", now));
+            Assert.IsNull(FormatSelector.GetValidCachedPoToken("po123", futureTicks, "vdA", "vdB", now));
+            Assert.AreEqual("po123", FormatSelector.GetValidCachedPoToken("po123", futureTicks, null, "vdB", now));
+            Assert.IsNull(FormatSelector.GetValidCachedPoToken("po123", now.AddSeconds(-5).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture), "vdA", "vdA", now));
+        }
+
+        [TestMethod]
+        public void IsLiveStreamingData_DoesNotMisclassifyVodSabrAsLive()
+        {
+            Assert.IsFalse(FormatSelector.IsLiveStreamingData("https://rr3---sn.googlevideo.com/videoplayback?sabr=1", null, null, false, false));
+            Assert.IsTrue(FormatSelector.IsLiveStreamingData("https://rr3---sn.googlevideo.com/videoplayback?live=1&sabr=1", null, null, false, false));
+            Assert.IsTrue(FormatSelector.IsLiveStreamingData(null, "https://manifest.googlevideo.com/api/manifest/hls_playlist/foo", null, false, false));
+            Assert.IsTrue(FormatSelector.IsLiveStreamingData(null, null, null, false, true));
+        }
     }
 }

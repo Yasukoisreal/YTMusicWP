@@ -124,6 +124,9 @@
     <Compile Include="Controls\MixForYouView.xaml.cs">
       <DependentUpon>MixForYouView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\RadioBuilderView.xaml.cs">
+      <DependentUpon>RadioBuilderView.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\ListenTogetherPanel.xaml.cs">
       <DependentUpon>ListenTogetherPanel.xaml</DependentUpon>
     </Compile>
@@ -164,6 +167,7 @@
     <Compile Include="Pages\MainPage.LastFm.cs" />
     <Compile Include="Pages\MainPage.NewReleases.cs" />
     <Compile Include="Pages\MainPage.ListenTogether.cs" />
+    <Compile Include="Pages\MainPage.RadioBuilder.cs" />
     <Compile Include="Services\ListenTogether\ProtobufCodec.cs" />
     <Compile Include="Services\ListenTogether\ServerClock.cs" />
     <Compile Include="Services\ListenTogether\ListenTogetherClient.cs" />
@@ -177,6 +181,7 @@
     <Compile Include="Services\InnerTubeClient.Browse.cs" />
     <Compile Include="Services\InnerTubeClient.Comments.cs" />
     <Compile Include="Services\InnerTubeClient.Player.cs" />
+    <Compile Include="Services\InnerTubeClient.RadioBuilder.cs" />
     <Compile Include="Services\QrCodeGenerator.cs" />
     <Compile Include="Services\TileService.cs" />
     <Compile Include="Services\LumiaBlurHelper.cs" />
@@ -185,6 +190,7 @@
     <Compile Include="Services\MotionHelper.cs" />
     <Compile Include="Services\LyricsMotionMath.cs" />
     <Compile Include="Services\MixForYouRules.cs" />
+    <Compile Include="Services\RadioBuilderRules.cs" />
     <Compile Include="Services\AccountStore.cs" />
     <Compile Include="Services\AnimatedArtworkService.cs" />
     <Compile Include="Services\SpotifyCanvas\BouncyCastleTlsHttpClient.cs" />
@@ -292,6 +298,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="Controls\CreateSheet.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Controls\RadioBuilderView.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

@@ -181,5 +181,40 @@ namespace YTMusicWP.Services
         {
             return AudioQualityFormatter.Format(itag, mimeType, bitrateBps, sampleRateHz, isLive);
         }
+
+        public const string DefaultVisitorData = "CgtaRHNGQkVnZlZXcyie1_3UBjIKCgJVUxIEGgAgaA%3D%3D";
+
+        public static string GetValidCachedToken(string token, string expiryTicksStr, DateTime utcNow)
+        {
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(expiryTicksStr)) return null;
+            long expiryTicks;
+            if (!long.TryParse(expiryTicksStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out expiryTicks))
+                return null;
+            if (expiryTicks < DateTime.MinValue.Ticks || expiryTicks > DateTime.MaxValue.Ticks)
+                return null;
+            var expiry = new DateTime(expiryTicks, DateTimeKind.Utc);
+            return utcNow < expiry ? token : null;
+        }
+
+        public static string GetValidCachedPoToken(string token, string expiryTicksStr, string tokenVisitorData, string requestVisitorData, DateTime utcNow)
+        {
+            string valid = GetValidCachedToken(token, expiryTicksStr, utcNow);
+            if (string.IsNullOrEmpty(valid)) return null;
+            if (!string.IsNullOrEmpty(tokenVisitorData) && !string.IsNullOrEmpty(requestVisitorData) &&
+                !string.Equals(tokenVisitorData, requestVisitorData, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            return valid;
+        }
+
+        public static bool IsLiveStreamingData(string serverAbrUrl, string hlsManifestUrl, string dashManifestUrl, bool isLiveDetail, bool isLiveContentDetail)
+        {
+            return isLiveDetail ||
+                   isLiveContentDetail ||
+                   IsLiveStreamUrl(serverAbrUrl) ||
+                   !string.IsNullOrEmpty(hlsManifestUrl) ||
+                   !string.IsNullOrEmpty(dashManifestUrl);
+        }
     }
 }
