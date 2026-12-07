@@ -25,13 +25,22 @@ jobs:
       - name: Setup VSTest Path
         uses: darenm/setup-vstest@v1.2
 
+      - name: Restore BouncyCastle NuGet Package
+        run: |
+          if (-not (Test-Path "packages\Portable.BouncyCastle.1.8.5\lib\net40\BouncyCastle.Crypto.dll")) {
+            New-Item -ItemType Directory -Path "packages\Portable.BouncyCastle.1.8.5" -Force | Out-Null
+            $nupkg = "$env:RUNNER_TEMP\portable.bouncycastle.1.8.5.zip"
+            Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/portable.bouncycastle/1.8.5/portable.bouncycastle.1.8.5.nupkg" -OutFile $nupkg
+            Expand-Archive -Path $nupkg -DestinationPath "packages\Portable.BouncyCastle.1.8.5" -Force
+          }
+
       - name: Build Unit Test Suite (YTMusicWP.Tests)
         run: |
           msbuild YTMusicWP.Tests\YTMusicWP.Tests.csproj /t:Build /p:Configuration=Release /p:Platform="Any CPU" /p:TargetFrameworkVersion=v4.8 /v:m
 
       - name: Execute Automated Unit Tests (Fail-Fast Gate)
         run: |
-          vstest.console.exe YTMusicWP.Tests\bin\Release\YTMusicWP.Tests.dll /Logger:Console
+          vstest.console.exe YTMusicWP.Tests\bin\Release\YTMusicWP.Tests.dll /TestCaseFilter:"TestCategory!=LiveNetwork" /Logger:Console
 
   # =========================================================================
   # JOB 2: Release Gate (Runs ONLY on version tags 'v*' AND when Job 1 passes)

@@ -70,6 +70,7 @@ namespace YTMusicWP.Tests
         }
 
         [TestMethod]
+        [TestCategory("LiveNetwork")]
         public void BouncyCastleTlsHttpClient_CanHandshakeOpenSpotifyServerTime()
         {
             var headers = new Dictionary<string, string>
@@ -89,6 +90,7 @@ namespace YTMusicWP.Tests
         }
 
         [TestMethod]
+        [TestCategory("LiveNetwork")]
         public void BouncyCastleTlsHttpClient_CanCompleteFullGuestSpotifyPipeline()
         {
             var webHeaders = new Dictionary<string, string>
