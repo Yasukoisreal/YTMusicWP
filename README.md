@@ -6,7 +6,7 @@
   <br>
   <br>
   <a href="https://github.com/Yasukoisreal/YTMusicWP/actions/workflows/ci.yml"><img src="https://github.com/Yasukoisreal/YTMusicWP/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
-  <a href="https://github.com/Yasukoisreal/YTMusicWP"><img src="https://img.shields.io/badge/Unit%20Tests-92%20Passed-brightgreen?logo=csharp" alt="Unit Tests"></a>
+  <a href="https://github.com/Yasukoisreal/YTMusicWP"><img src="https://img.shields.io/badge/Unit%20Tests-169%20Passed-brightgreen?logo=csharp" alt="Unit Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL%20v3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://github.com/Yasukoisreal/YTMusicWP/releases"><img src="https://img.shields.io/badge/Platform-Windows%20Phone%208.1%20%7C%20W10M-0078D7?logo=windows" alt="Platform"></a>
   <a href="https://github.com/Yasukoisreal/YTMusicWP"><img src="https://img.shields.io/badge/Language-C%23%20%2F%20XAML-239120?logo=c-sharp" alt="Language"></a>
@@ -34,22 +34,25 @@
 - High-quality streaming directly from YouTube with multi-client fallback engine
 - Zero-gap continuous YouTube Live audio streaming with low-latency rolling buffer and live telemetry
 - Listen Together: Real-time room music synchronization (compatible with Metrolist and SimpMusic) with live queue, synchronized playback, and guest seek
-- Customizable Now Playing Experience: Switch between classic Spotify dark aesthetic and modern Apple Music style with hardware-accelerated blurred backdrop (Lumia Imaging SDK 2.0), edge-to-edge transparent UI, and spring elasticity animations
+- Customizable Now Playing Experience: Switch between classic Spotify dark aesthetic and modern Apple Music style with dynamic mesh gradient & hardware-accelerated blurred backdrops (Lumia Imaging SDK 2.0), looping D3D11 Spotify Canvas video backgrounds, edge-to-edge transparent UI, and spring elasticity animations
 - Control your music using volume buttons, from the lock screen, or with your headset
 - Smart Queue with shuffle, repeat, and automatic infinite song radio recommendations
-- Real-time synchronized scrolling lyrics with Apple Music defocus blur effect, distance falloff, adjustable text size, and multi-source fallback (YouTube, LRCLIB, TTML)
-- Mini Lyric on Now Playing with smooth fade and infinite marquee animation
+- Radio Builder & Mix For You: Build custom radio stations from your chosen artists, songs, and moods with variety/mood/discovery dials, plus personalized mixes tailored to your listening history
+- Real-time synchronized scrolling lyrics with Apple Music defocus blur effect, distance falloff, word-by-word karaoke motion, adjustable text size, and multi-source fallback (YouTube, LRCLIB, TTML, KuGou)
+- Mini Lyric on Now Playing with smooth fade and Apple Music-style strip motion
+- Comments Sheet: Browse YouTube comments, replies, and song discussions directly from Now Playing
 - SponsorBlock integration: Automatically skip sponsor segments, intros, music video interludes, and outros
 - Dynamic Home Tab: Live YouTube carousels (Quick Picks, Moods & Genres, 16:9 videos) with smooth incremental loading and native pull-to-refresh
 - Rich YouTube Music search query suggestions, entity suggestions, and tilted Moods & Genres exploration cards
 - Multi-Method Google Login: Easy QR Code device scan or direct Cookie-based authentication (SAPISIDHASH)
-- Redesigned SimpMusic Library: 4 quick-access tiles, dynamic YouTube filter pills, sort dropdown, and full cloud/local sync
-- Mini Player Gestures: Swipe horizontally to skip tracks or swipe to dismiss
+- Redesigned SimpMusic Library: 4 quick-access tiles, dynamic YouTube filter pills, sort dropdown, YouTube playlist reordering, watch-history sync, and full cloud/local sync
+- Intuitive Gestures: Pull mini player up to open Now Playing, pull Now Playing, fullscreen lyrics, and bottom sheets down to dismiss, and swipe Apple Music artwork or the mini player to skip tracks
 - Playback Speed Control (0.5x – 2.0x) and detailed song credits dialog
 - Listening stats (top songs, artists, listening clock), Last.fm scrobbling, new releases from the artists you follow, and Return YouTube Dislike counts
 - Offline support & Smart Downloads: Download songs directly to your phone with native M4A metadata tagging and embedded artwork
 - Iconic Metro Live Tiles (Now Playing Flip Tile, People Hub Style Mosaic)
 - Pin your favorite artists, albums, or playlists directly to your Start Screen
+- Multilingual Interface & In-App Updates: Follows your phone's language (English, Italian, Vietnamese) including Live Tiles and background audio alerts, with a built-in GitHub Releases update checker
 - Highly optimized for low-end hardware: runs smoothly even on older phones with just 512MB RAM like the Nokia Lumia 520
 
 ## Screenshots
@@ -97,6 +100,8 @@
 - Synced lyrics are fetched directly from YouTube subtitles, [Lyrics API](https://lyrics-api.boidu.dev), and [LRCLIB](https://lrclib.net/).
 - Like and dislike counts come from [Return YouTube Dislike](https://returnyoutubedislike.com/) (only the video ID is sent).
 - Last.fm is optional: only after you connect your account are the songs you play (title, artist, time) sent to [Last.fm](https://www.last.fm/). Your listening stats stay on your device.
+- Spotify Canvas is optional: when enabled, canvas video loops are fetched directly from Spotify (with an optional `sp_dc` cookie stored only on your device).
+- In-app update checks query [GitHub Releases](https://github.com/Yasukoisreal/YTMusicWP/releases) directly to check for newer versions.
  
 ## Privacy    
 YTMusicWP is a completely free, open-source application. We do not include any third-party trackers, analytics, or hidden data collection. Your data stays on your device. The app communicates directly and only with YouTube's servers to fetch your music, playlists, and provide playback. No middleman servers are used to stream your music.
@@ -128,7 +133,19 @@ Yes! YTMusicWP has been carefully built for older Lumia devices. The app uses ve
 
 ## Changelog
 
-### v2.4.0 (Latest)
+### v2.5.0 (Latest)
+- 📻 **Radio Builder & Create Sheet:** Build custom radio stations from your chosen artists, songs, and mood/activity genres with variety, mood, and discovery dial tuning before saving or playing. A new Create sheet lets you jump straight into creating a Local playlist, Radio, or Listen Together room.
+- 🎛️ **Mix For You:** Personalized mixes tab showcasing mixes tailored to your listening history and library.
+- 🎞️ **Spotify Canvas (D3D11 Hardware Accelerated):** Looping Spotify Canvas video backgrounds in Now Playing rendered via a native C++/WinRT Direct3D 11 video component with direct BouncyCastle TLS 1.2 support and optional `sp_dc` configuration in Settings.
+- 💬 **Comments Sheet:** View YouTube comments, replies, and song discussions directly from the Now Playing screen.
+- 🎨 **Apple Music Backdrop & Enhanced Lyrics Motion:** Dynamic mesh gradient backdrop and GPU-smooth word-by-word lyrics animations, including Apple Music-style mini lyric strip motion.
+- 👆 **Swipe & Pull Gestures:** Pull the mini player up to open Now Playing, pull Now Playing, fullscreen lyrics, and bottom sheets down to dismiss, and swipe the Apple Music cover artwork to skip tracks.
+- 🔄 **YouTube History Sync & Playlist Reordering:** Syncs playback/watch-time history back to your YouTube account and lets you reorder tracks inside playlists.
+- 🔔 **In-App Update Checker:** Checks GitHub Releases on launch or on demand from Settings and displays release notes right inside the app.
+- 🌐 **Multilingual Interface** *(contributed by [@vincenzosco](https://github.com/vincenzosco) in [#3](https://github.com/Yasukoisreal/YTMusicWP/pull/3))*: Added full app localization for English, Italian, and Vietnamese (including Live Tiles and background audio task notifications), automatically following the phone's language or selectable in Settings.
+- 🛠️ **Fixes:** Fixed removing tracks from YouTube playlists (and Watch Later playlists).
+
+### v2.4.0
 - 📡 **Live Streams on SABR:** Livestreams moved from DASH to YouTube's native SABR/UMP protocol (pure C#). Playback starts in ~2 s instead of ~12 s, with no time jump or fast-forward at the start, a ~13 s buffer, and a smooth switch back to normal songs.
   - Long livestreams play for hours: a memory leak that filled the 20 MB background audio limit is fixed, so they no longer stop after ~40 minutes.
   - When YouTube asks to verify a stream mid-way, the app fetches a fresh token and carries on instead of skipping to the next song.
@@ -227,8 +244,8 @@ cd YTMusicWP
 # (Visual Studio's own ARM deploy fails with DEP6810 / MDILXapCompile 2001)
 powershell -ExecutionPolicy Bypass -File tools\Build-ArmAppx.ps1 -Install 0 -Launch
 
-# Run automated unit test suite (43 tests)
-& "C:\Program Files (x86)\Microsoft Visual Studio 14.0\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" YTMusicWP.Tests\bin\Debug\YTMusicWP.Tests.dll
+# Run automated unit test suite (169 offline tests)
+& "C:\Program Files (x86)\Microsoft Visual Studio 14.0\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" YTMusicWP.Tests\bin\Debug\YTMusicWP.Tests.dll /TestCaseFilter:"TestCategory!=LiveNetwork"
 ```
 
 ## Legal Disclaimer & Terms of Use
