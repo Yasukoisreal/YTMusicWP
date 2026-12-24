@@ -48,8 +48,8 @@
       "status": "FIXED",
       "files": ["YTMusicWP/Services/AppUpdateRules.cs"],
       "lines": "82-84",
-      "commit": "ad71b6b",
-      "description": "Compare version suffixes with ordinal string comparison instead of treating any suffix difference as 'newer' (prevents incorrect downgrade offers)"
+      "commit": "dafaf63",
+      "description": "Compare version suffixes with ordinal string comparison instead of treating any suffix difference as 'newer' (prevents incorrect downgrade offers); handles prerelease-vs-base and hotfix-vs-hotfix correctly"
     },
     {
       "bugId": "BUG-10",
