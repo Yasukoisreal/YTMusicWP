@@ -180,7 +180,7 @@ namespace YTMusicWP
                 IEnumerable<YouTubePlaylistInfo> sortedPlaylists = _youtubeUserPlaylists;
                 if (_librarySortMode == "played")
                 {
-                    sortedPlaylists = _youtubeUserPlaylists.OrderByDescending(p => p.PlaylistId == "LM" ? 1 : 0);
+                    sortedPlaylists = _youtubeUserPlaylists.OrderByDescending(p => p.PlaylistId == "LM" ? 1 : 0).ThenBy(p => p.Title ?? "");
                 }
                 else
                 {

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -1052,7 +1053,11 @@ namespace YTMusicWP.Services.SpotifyCanvas
             await _cacheLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (_cache.Count >= MaxCacheEntries) _cache.Clear();
+                if (_cache.Count >= MaxCacheEntries)
+                {
+                    var oldestKey = _cache.Keys.First();
+                    _cache.Remove(oldestKey);
+                }
                 _cache[videoId] = url;
             }
             finally

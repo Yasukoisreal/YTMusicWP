@@ -81,7 +81,8 @@ namespace YTMusicWP.Services
 
             string curSuffix = ExtractSuffix(cur);
             string relSuffix = ExtractSuffix(rel);
-            return !string.Equals(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase)) return false;
+            return string.Compare(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase) < 0;
         }
 
         public static string FormatReleaseDate(string isoTimestamp)
