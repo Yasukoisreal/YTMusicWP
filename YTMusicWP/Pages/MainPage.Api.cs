@@ -369,7 +369,11 @@ namespace YTMusicWP
                     _nextSearchToken = innerResult.ContinuationToken ?? "";
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"FetchMusicList search failed: {ex.Message}");
+                throw;
+            }
             return list;
         }
     }
