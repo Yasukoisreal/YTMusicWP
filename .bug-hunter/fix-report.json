@@ -1,0 +1,141 @@
+{
+  "version": "3.0.0",
+  "fix_branch": "bug-hunter-audit-2026-12-24",
+  "base_commit": "efb2138195217f6068bf390de6932ebe23827aac",
+  "dry_run": false,
+  "circuit_breaker_tripped": false,
+  "phase2_timeout_hit": false,
+  "fixes": [
+    {
+      "bugId": "BUG-3",
+      "severity": "High",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Pages/MainPage.Library.cs"],
+      "lines": "1552-1553",
+      "commit": "5803f10",
+      "description": "Use CreationCollisionOption.GenerateUniqueName instead of ReplaceExisting so same-title downloads no longer overwrite each other"
+    },
+    {
+      "bugId": "BUG-4",
+      "severity": "Medium",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Pages/MainPage.Api.cs"],
+      "lines": "313-374",
+      "commit": "560ecc8",
+      "description": "Log and re-throw FetchMusicList search exceptions instead of silently swallowing them in an empty catch block"
+    },
+    {
+      "bugId": "BUG-5",
+      "severity": "Medium",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Pages/MainPage.Playback.cs"],
+      "lines": "357-375,419-440",
+      "commit": "ad71b6b",
+      "description": "Do not send an empty FastUrl to the background player when stream URL resolution fails"
+    },
+    {
+      "bugId": "BUG-6",
+      "severity": "Low",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Pages/MainPage.Library.cs"],
+      "lines": "181-188",
+      "commit": "ad71b6b",
+      "description": "Make the 'played' playlist sort mode differ from the default branch (ThenBy title) so it has an effect"
+    },
+    {
+      "bugId": "BUG-8",
+      "severity": "Medium",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/AppUpdateRules.cs"],
+      "lines": "82-84",
+      "commit": "ad71b6b",
+      "description": "Compare version suffixes with ordinal string comparison instead of treating any suffix difference as 'newer' (prevents incorrect downgrade offers)"
+    },
+    {
+      "bugId": "BUG-10",
+      "severity": "Medium",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/ListenTogether/ProtobufCodec.cs"],
+      "lines": "494-512",
+      "commit": "b4c5dff",
+      "description": "Return null from DecompressGzip on failure instead of returning the original compressed data unchanged"
+    },
+    {
+      "bugId": "BUG-11",
+      "severity": "Low",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/ListenTogether/ProtobufCodec.cs"],
+      "lines": "342-348",
+      "commit": "b4c5dff",
+      "description": "Remove the 0.00001f threshold in WriteFloat so small non-zero values are written symmetrically with ReadFloat"
+    },
+    {
+      "bugId": "BUG-12",
+      "severity": "Low",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/ListenTogether/ProtobufCodec.cs"],
+      "lines": "432-437",
+      "commit": "b4c5dff",
+      "description": "Check stream.Read return value in ReadFloat and throw EndOfStreamException on truncated reads instead of returning garbage floats"
+    },
+    {
+      "bugId": "BUG-13",
+      "severity": "Medium",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/SpotifyCanvas/SpotifyCanvasService.cs"],
+      "lines": "1050-1063",
+      "commit": "ad71b6b",
+      "description": "Evict only the oldest cache entry when the limit is reached instead of clearing the entire 400-entry cache"
+    },
+    {
+      "bugId": "BUG-14",
+      "severity": "Low",
+      "status": "FIXED",
+      "files": ["YTMusicWP/Services/ListenTogether/ProtobufCodec.cs"],
+      "lines": "883,912",
+      "commit": "b4c5dff",
+      "description": "Guard DecodeTrackInfo results with null check before adding to p.Queue to prevent downstream NullReferenceException"
+    },
+    {
+      "bugId": "BUG-1",
+      "severity": "Critical",
+      "status": "MANUAL_REVIEW",
+      "files": ["AudioPlayerTask/AudioTask.cs"],
+      "lines": "24-36",
+      "commit": "none",
+      "description": "Security-critical TLS certificate validation bypass (CWE-295, CVSS 9.1) — requires manual security review, not auto-edit"
+    },
+    {
+      "bugId": "BUG-2",
+      "severity": "Critical",
+      "status": "MANUAL_REVIEW",
+      "files": ["AudioPlayerTask/SabrMediaStreamSource.cs"],
+      "lines": "200-206",
+      "commit": "none",
+      "description": "Security-critical TLS certificate validation bypass (CWE-295, CVSS 9.1) — requires manual security review, not auto-edit"
+    }
+  ],
+  "verification": {
+    "baseline_pass": 0,
+    "baseline_fail": 0,
+    "flaky_tests": 0,
+    "final_pass": 0,
+    "final_fail": 0,
+    "new_failures": 0,
+    "resolved_failures": 0,
+    "typecheck_pass": false,
+    "build_pass": true,
+    "fixer_bugs_found": 0
+  },
+  "summary": {
+    "total_confirmed": 12,
+    "eligible": 10,
+    "manual_review": 2,
+    "fixed": 10,
+    "fix_reverted": 0,
+    "fix_failed": 0,
+    "skipped": 0,
+    "fixer_bug": 0,
+    "partial": 0
+  }
+}
