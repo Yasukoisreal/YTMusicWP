@@ -436,8 +436,10 @@ namespace YTMusicWP
 
             var message = new ValueSet {
                 { "UpdatePlaylist", "" }, { "Urls", urls }, { "Titles", titles }, { "Artists", artists },
-                { "VideoIds", videoIds }, { "Thumbnails", thumbnails }, { "StartIndex", relativeStartIndex }, { "FastUrl", urls[relativeStartIndex] }
+                { "VideoIds", videoIds }, { "Thumbnails", thumbnails }, { "StartIndex", relativeStartIndex }
             };
+            if (!string.IsNullOrEmpty(urls[relativeStartIndex]))
+                message.Add("FastUrl", urls[relativeStartIndex]);
             if (!string.IsNullOrEmpty(resolvedQuality))
             {
                 message.Add("Quality", resolvedQuality);

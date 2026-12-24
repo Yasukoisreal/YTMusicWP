@@ -81,7 +81,24 @@ namespace YTMusicWP.Services
 
             string curSuffix = ExtractSuffix(cur);
             string relSuffix = ExtractSuffix(rel);
-            return !string.Equals(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase)) return false;
+
+            // Base version (no suffix) vs suffixed release: release with suffix is newer than base
+            if (string.IsNullOrEmpty(curSuffix) && !string.IsNullOrEmpty(relSuffix)) return true;
+
+            // Current has a suffix, release is base version.
+            // Prerelease suffixes (beta/alpha/rc) mean current is older than base;
+            // hotfix or other suffix means current is newer or equal.
+            if (!string.IsNullOrEmpty(curSuffix) && string.IsNullOrEmpty(relSuffix))
+            {
+                var lower = curSuffix.ToLowerInvariant();
+                if (lower.StartsWith("beta") || lower.StartsWith("alpha") || lower.StartsWith("rc"))
+                    return true;
+                return false;
+            }
+
+            // Both have suffixes, different ones: compare lexicographically
+            return string.Compare(curSuffix, relSuffix, StringComparison.OrdinalIgnoreCase) < 0;
         }
 
         public static string FormatReleaseDate(string isoTimestamp)

@@ -1,0 +1,142 @@
+[
+  {
+    "bugId": "BUG-1",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Critical",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in AudioTask.cs: CreateHttpFilter() (lines 24-33) adds ChainValidationResult.Untrusted, InvalidName, and Expired to IgnorableServerCertificateErrors, and the shared _httpClient (line 36) is used at line 1384 to send youtubei player requests carrying Cookie + Authorization/SAPISIDHASH headers (lines 1363-1370). A MITM attacker can present a forged/expired/wrong-name server certificate and the client will trust it, transmitting the user's session cookies and authorization to the attacker. Reachability=AUTHENTICATED (requests require a signed-in user session/cookies). Exploitability=EASY (standard MITM against a certificate-ignoring client). CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N (9.1). PoC: Payload = forged/self-signed certificate for a youtubei domain; Request = MITM between phone and YouTube presenting the forged cert during TLS handshake to AudioTask._httpClient; Expected = client rejects untrusted/expired/invalid-name cert and aborts; Actual = client accepts forged cert and sends Cookie + Authorization headers to attacker, enabling session hijacking.",
+    "suggestedFix": "Remove Untrusted/InvalidName/Expired from IgnorableServerCertificateErrors so the default secure certificate validation is enforced (or validate/pin YouTube's server certificate), and never send Cookie or Authorization headers over an unverified TLS channel."
+  },
+  {
+    "bugId": "BUG-2",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Critical",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in SabrMediaStreamSource.cs: lines 200-203 add ChainValidationResult.Untrusted, InvalidName, and Expired to IgnorableServerCertificateErrors, and line 206 constructs _httpClient with this filter; line 638 uses _httpClient.SendRequestAsync to fetch SABR/UMP stream chunks carrying poToken in the URL (line 546) and ustreamerConfig in the protobuf request body (line 598). A MITM attacker can capture the user's stream authentication material. Reachability=AUTHENTICATED (stream requests require an active signed-in session/poToken). Exploitability=EASY (standard MITM). CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N (9.1). PoC: Payload = forged/self-signed certificate for the SABR streaming domain; Request = MITM between phone and YouTube streaming endpoints presenting the forged cert to SabrMediaStreamSource._httpClient; Expected = client rejects untrusted/expired/invalid-name cert and aborts; Actual = client trusts forged cert and exposes poToken and ustreamerConfig to attacker.",
+    "suggestedFix": "Remove Untrusted/InvalidName/Expired from IgnorableServerCertificateErrors so certificate validation is enforced, and do not send poToken or ustreamerConfig over an unverified TLS channel."
+  },
+  {
+    "bugId": "BUG-3",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "High",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in MainPage.Library.cs: GetDownloadBaseName (lines 1454-1459) builds the filename solely from track.Title (sanitized, falling back to VideoId only when empty), and DownloadTrackAsync (lines 1552-1553) calls CreateFileAsync(safeTitle + \".m4a\", CreationCollisionOption.ReplaceExisting). Two distinct YouTube tracks sharing the same title produce the same filename and the second download silently overwrites the first file, causing permanent data loss. Trigger: download two different tracks with identical titles (e.g., two uploads both named \"Official Audio\"); the first .m4a is lost.",
+    "suggestedFix": "Make the download filename unique by including VideoId or a timestamp/GUID suffix, or use CreationCollisionOption.GenerateUniqueName/FailIfExists so same-title tracks never overwrite each other."
+  },
+  {
+    "bugId": "BUG-4",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 90,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in MainPage.Api.cs: FetchMusicList wraps InnerTubeClient.SearchWithContinuationAsync (line 360) and the continuation path (lines 322-336) in empty catch blocks (lines 333-335, 372). On network failure, throttling, or malformed response the method returns an empty track list with no error surfaced; the UI (MainPage.Search.cs:68-71) shows the same \"No results found\" toast for real-empty and failure cases. Trigger: perform a search while offline or when InnerTube errors; user gets blank results with no indication of failure.",
+    "suggestedFix": "Log and surface search failures to the UI (error toast/state) instead of swallowing exceptions, and return a distinguishable error state so the UI can show a failure message rather than \"No results found.\""
+  },
+  {
+    "bugId": "BUG-5",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 85,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in MainPage.Playback.cs: resolvedUrl defaults to \"\" (line 357) and stays \"\" on catch (line 370) when InnerTubeClient.ResolveStreamUrlAsync fails; line 422-427 sets urls[i] = \"\" for the current non-LOCAL track when resolvedUrl is empty, and line 439 sets FastUrl = urls[relativeStartIndex], which is empty. Playback starts with an unplayable empty URL and fails silently with no user-facing error or fallback. Trigger: play any non-LOCAL track when stream URL resolution fails (age-restricted, region-blocked, or temporary InnerTube error).",
+    "suggestedFix": "When resolution fails for a non-LOCAL track, do not send an empty FastUrl; surface an error/fallback to the user and either skip playback or try an alternative stream format/quality."
+  },
+  {
+    "bugId": "BUG-6",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Low",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in MainPage.Library.cs lines 181-188: both the if (_librarySortMode == \"played\") branch and the else branch are byte-for-byte identical, both ordering by p.PlaylistId == \"LM\" ? 1 : 0. The \"played\" sort mode has no effect and play-count/play-history sorting never happens. Trigger: open Library with sort mode \"played\"; playlist order is unchanged from default (only LM pinned first).",
+    "suggestedFix": "Implement real play-count or last-played-position ordering for the \"played\" sort mode instead of duplicating the LM-pinning branch."
+  },
+  {
+    "bugId": "BUG-7",
+    "verdict": "NOT_A_BUG",
+    "trueSeverity": "Low",
+    "confidenceScore": 85,
+    "confidenceLabel": "medium",
+    "verificationMode": "EVIDENCE_BASED",
+    "analysisSummary": "Re-checked MainPage.Home.cs per the Skeptic's specific citation. Line 150 validates ChannelName non-null before SplitArtistNames; line 155-156 calls artistName.ToLowerInvariant() (which would throw at 156, not 194, if artistName were null); line 173 assigns Title = artistName, which is non-null by that point. Therefore artistItems[i].Title at line 194 cannot be null, so the claimed NullReferenceException at line 194 cannot be reached. The Skeptic's defensive-code citation matches the actual file; accepting Skeptic.",
+    "suggestedFix": "No fix required; the finding does not reproduce against the actual code."
+  },
+  {
+    "bugId": "BUG-8",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 90,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in AppUpdateRules.cs lines 78-84: when CompareVersions returns 0 (equal major.minor.build), IsNewerRelease falls through to line 84, returning !string.Equals(curSuffix, relSuffix). Any suffix difference is treated as \"release is newer,\" so currentVersion=\"2.4.0-hf2\" vs releaseTag=\"2.4.0-hf1\" returns true (offering a downgrade hf2→hf1), and \"2.4.0-hf\" vs \"2.4.0\" returns true (offering an \"update\" to the older base). Trigger: update check with equal version numbers but differing hotfix suffixes.",
+    "suggestedFix": "When cmp == 0, compare suffixes with hotfix-aware ordering (e.g., numeric hotfix comparison) rather than treating any inequality as newer; equal suffixes → false, older/equal suffix → false, newer suffix → true."
+  },
+  {
+    "bugId": "BUG-9",
+    "verdict": "NOT_A_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Re-check rule applied: re-read BouncyCastleTlsHttpClient.cs:138 with fresh eyes. The line reads `if (resp.StatusCode == 301 || resp.StatusCode == 302 || resp.StatusCode == 303)` — the `resp.StatusCode ==` IS present before 303, exactly the defensive code the Skeptic cited. There is no CS0019 compile error and no bare `303` operand; the redirect downgrade logic correctly applies only to 301/302/303. The Hunter's claimed code does not match the file. NOT_A_BUG confirmed.",
+    "suggestedFix": "No fix required; the finding does not reproduce against the actual code."
+  },
+  {
+    "bugId": "BUG-10",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 90,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in ProtobufCodec.cs: DecompressGzip (lines 494-512) catches all exceptions and returns the original compressed `data` unchanged (lines 507-511). DecodeEnvelope (lines 486-489) assigns the result to env.Payload, so corrupt/non-gzip payloads are returned as raw compressed bytes and downstream decoders (DecodePlaybackAction, DecodeSyncState) parse garbage or throw an unhandled FormatException. The caller has no way to detect decompression failure. Trigger: ListenTogether envelope with Compressed=true containing corrupt gzip bytes.",
+    "suggestedFix": "Re-throw or return a failure indicator from DecompressGzip instead of returning raw compressed bytes, so DecodeEnvelope can surface the error rather than pass garbage downstream."
+  },
+  {
+    "bugId": "BUG-11",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Low",
+    "confidenceScore": 90,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in ProtobufCodec.cs lines 342-348: WriteFloat returns early when Math.Abs(value) < 0.00001f, so any small non-zero float (e.g., volume 0.000005) is never written; line 858 calls WriteFloat for payload.Volume. ReadFloat (lines 385-387) has no matching threshold, so the receiver decodes the missing field as 0.0 — silence instead of the intended low volume. Trigger: encoding a PlaybackAction with a sub-threshold non-zero volume.",
+    "suggestedFix": "Remove or lower the WriteFloat threshold so small non-zero values are written, keeping WriteFloat symmetric with ReadFloat (no silent drop)."
+  },
+  {
+    "bugId": "BUG-12",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Low",
+    "confidenceScore": 80,
+    "confidenceLabel": "medium",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in ProtobufCodec.cs lines 432-437: ReadFloat calls stream.Read(buffer, 0, 4) but ignores the return value, then returns BitConverter.ToSingle(buffer, 0). If the stream returns fewer than 4 bytes (truncated MemoryStream from a partially received network message), the buffer retains leftover zeros and a garbage float is returned for fields like Volume (lines 885, 913) instead of failing. Trigger: decoding a truncated protobuf message where a wire-type-5 float field is cut short.",
+    "suggestedFix": "Check the byte count returned by stream.Read and throw EndOfStreamException/FormatException when fewer than 4 bytes are read for a 32-bit float field."
+  },
+  {
+    "bugId": "BUG-13",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Medium",
+    "confidenceScore": 95,
+    "confidenceLabel": "high",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in SpotifyCanvasService.cs lines 1050-1063: RememberAsync executes `if (_cache.Count >= MaxCacheEntries) _cache.Clear();` (line 1055) with MaxCacheEntries=400, wiping the entire dictionary instead of evicting a single entry. On the 401st distinct canvas entry, all 400 cached URL mappings are discarded, forcing re-lookups and re-downloads for every tracked track. Trigger: user plays more than 400 distinct tracks with Spotify Canvas in one session.",
+    "suggestedFix": "Evict only the oldest (or least-recently-used) entry when _cache.Count >= MaxCacheEntries instead of calling _cache.Clear()."
+  },
+  {
+    "bugId": "BUG-14",
+    "verdict": "REAL_BUG",
+    "trueSeverity": "Low",
+    "confidenceScore": 80,
+    "confidenceLabel": "medium",
+    "verificationMode": "INDEPENDENTLY_VERIFIED",
+    "analysisSummary": "Verified in ProtobufCodec.cs lines 883 and 912: DecodePlaybackAction and DecodeSyncState add DecodeTrackInfo(ProtobufStream.ReadBytes(ms)) directly to p.Queue (List<TrackInfo>). DecodeTrackInfo (lines 937-963) returns null when data is null/empty or when Id and Title are both empty (line 961). A null element in the queue causes a NullReferenceException when downstream code iterates p.Queue and reads TrackInfo properties. Trigger: receiving a PlaybackAction/SyncState envelope with a queue entry that has missing or empty track info.",
+    "suggestedFix": "Guard lines 883 and 912 so only non-null TrackInfo results are added to p.Queue (skip null returns from DecodeTrackInfo)."
+  }
+]

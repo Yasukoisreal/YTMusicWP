@@ -341,7 +341,6 @@ namespace YTMusicWP.Services.ListenTogether
 
         public static void WriteFloat(Stream stream, int fieldNumber, float value)
         {
-            if (Math.Abs(value) < 0.00001f) return;
             WriteTag(stream, fieldNumber, 5);
             byte[] bytes = BitConverter.GetBytes(value);
             stream.Write(bytes, 0, 4);
@@ -432,7 +431,8 @@ namespace YTMusicWP.Services.ListenTogether
         public static float ReadFloat(Stream stream)
         {
             byte[] buffer = new byte[4];
-            stream.Read(buffer, 0, 4);
+            int read = stream.Read(buffer, 0, 4);
+            if (read < 4) throw new EndOfStreamException("Protobuf stream truncated while reading 32-bit float");
             return BitConverter.ToSingle(buffer, 0);
         }
     }
@@ -507,7 +507,7 @@ namespace YTMusicWP.Services.ListenTogether
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("[ProtobufCodec] Decompress gzip error: " + ex.Message);
-                return data;
+                return null;
             }
         }
 
@@ -880,7 +880,10 @@ namespace YTMusicWP.Services.ListenTogether
                         case 3: p.Position = (long)ProtobufStream.ReadVarint(ms); break;
                         case 4: p.TrackInfo = DecodeTrackInfo(ProtobufStream.ReadBytes(ms)); break;
                         case 5: p.InsertNext = ProtobufStream.ReadVarint(ms) != 0; break;
-                        case 6: p.Queue.Add(DecodeTrackInfo(ProtobufStream.ReadBytes(ms))); break;
+                        case 6:
+                            var trackInfo6 = DecodeTrackInfo(ProtobufStream.ReadBytes(ms));
+                            if (trackInfo6 != null) p.Queue.Add(trackInfo6);
+                            break;
                         case 7: p.QueueTitle = ProtobufStream.ReadString(ms); break;
                         case 8: p.Volume = ProtobufStream.ReadFloat(ms); break;
                         case 9: p.ServerTime = (long)ProtobufStream.ReadVarint(ms); break;
@@ -909,7 +912,10 @@ namespace YTMusicWP.Services.ListenTogether
                         case 2: p.IsPlaying = ProtobufStream.ReadVarint(ms) != 0; break;
                         case 3: p.Position = (long)ProtobufStream.ReadVarint(ms); break;
                         case 4: p.LastUpdate = (long)ProtobufStream.ReadVarint(ms); break;
-                        case 5: p.Queue.Add(DecodeTrackInfo(ProtobufStream.ReadBytes(ms))); break;
+                        case 5:
+                            var trackInfo5 = DecodeTrackInfo(ProtobufStream.ReadBytes(ms));
+                            if (trackInfo5 != null) p.Queue.Add(trackInfo5);
+                            break;
                         case 6: p.Volume = ProtobufStream.ReadFloat(ms); break;
                         case 7: p.Revision = (long)ProtobufStream.ReadVarint(ms); break;
                         default: ProtobufStream.SkipField(ms, wireType); break;

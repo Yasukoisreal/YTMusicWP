@@ -1,0 +1,86 @@
+[
+  {
+    "bugId": "BUG-1",
+    "response": "ACCEPT",
+    "analysisSummary": "TLS server certificate validation is genuinely disabled. AudioTask.cs:24-33 adds ChainValidationResult.Untrusted, InvalidName, and Expired to IgnorableServerCertificateErrors, and the shared _httpClient (line 36) is used at line 1384 to send youtubei/v1 player requests carrying Cookie + SAPISIDHASH Authorization headers (lines 1363-1367). A MITM attacker can present a forged certificate and the client will trust it, exposing user cookies and session authorization. Cross-reference SabrMediaStreamSource.cs shows the same pattern, confirming this is a systemic issue.",
+    "counterEvidence": "AudioTask.cs:24-36, AudioTask.cs:1363-1384"
+  },
+  {
+    "bugId": "BUG-2",
+    "response": "ACCEPT",
+    "analysisSummary": "TLS server certificate validation is genuinely disabled. SabrMediaStreamSource.cs:200-203 adds ChainValidationResult.Untrusted, InvalidName, and Expired to IgnorableServerCertificateErrors, and _httpClient (line 206) is used at line 638 to fetch SABR/UMP stream chunks carrying poToken in the URL (line 546) and ustreamerConfig in the protobuf body. A MITM attacker can capture stream authentication material. Cross-reference AudioTask.cs confirms the same pattern exists elsewhere in the codebase.",
+    "counterEvidence": "SabrMediaStreamSource.cs:200-206, SabrMediaStreamSource.cs:540-547, SabrMediaStreamSource.cs:638"
+  },
+  {
+    "bugId": "BUG-3",
+    "response": "ACCEPT",
+    "analysisSummary": "Download filename is derived solely from track title via GetDownloadBaseName (MainPage.Library.cs:1454-1459), which only falls back to VideoId when the title is null/empty. Two distinct tracks sharing the same non-empty title produce the same filename, and CreateFileAsync with CreationCollisionOption.ReplaceExisting (line 1553) silently overwrites the first file, causing permanent data loss.",
+    "counterEvidence": "MainPage.Library.cs:1454-1459 (GetDownloadBaseName), MainPage.Library.cs:1552-1553 (DownloadTrackAsync)"
+  },
+  {
+    "bugId": "BUG-4",
+    "response": "ACCEPT",
+    "analysisSummary": "FetchMusicList wraps its InnerTube search call in an empty catch block (MainPage.Api.cs:371-372) that swallows all exceptions. On network failure, malformed response, or throttling, the method returns an empty track list with no error surfaced to the UI. The continuation path (lines 320-337) also has an empty catch. The cross-reference MainPage.Search.cs:68-71 confirms the UI cannot distinguish a real empty result from a failure.",
+    "counterEvidence": "MainPage.Api.cs:343-374, MainPage.Search.cs:61-71"
+  },
+  {
+    "bugId": "BUG-5",
+    "response": "ACCEPT",
+    "analysisSummary": "PlayTrack sends an empty stream URL to the background audio player when InnerTubeClient.ResolveStreamUrlAsync fails. resolvedUrl defaults to \"\" (line 357), stays \"\" on catch (line 370), and at line 422-427 non-LOCAL tracks get urls[i] = \"\" when resolvedUrl is empty. Line 439 sets FastUrl = urls[relativeStartIndex], which is empty. Playback fails silently with no user-facing error or fallback.",
+    "counterEvidence": "MainPage.Playback.cs:357-375, MainPage.Playback.cs:419-440, MainPage.Playback.cs:456"
+  },
+  {
+    "bugId": "BUG-6",
+    "response": "ACCEPT",
+    "analysisSummary": "The playlist sorting logic for _librarySortMode == \"played\" is byte-for-byte identical to the default/else branch. Both branches (MainPage.Library.cs:181-188) order by PlaylistId == \"LM\" only, so the \"played\" sort mode has no effect and play-count-based sorting never happens. This is a clear copy-paste error.",
+    "counterEvidence": "MainPage.Library.cs:181-188"
+  },
+  {
+    "bugId": "BUG-7",
+    "response": "DISPROVE",
+    "analysisSummary": "The claimed NullReferenceException at line 194 cannot occur because artistItems[i].Title cannot be null at that point. Title is set from artistName at line 173, and artistName.ToLowerInvariant() is called at line 156 before any artistItem is added — if artistName were null, the NRE would throw at line 156, not line 194. ChannelName is also validated non-null at line 150 before SplitArtistNames is called. The finding's reference to \"artist.Items[i]\" does not match the actual variable \"artistItems[i]\" at line 194, suggesting the finding was based on a different code version. The outer try-catch at line 271 exists but the specific NRE path described cannot be reached.",
+    "counterEvidence": "MainPage.Home.cs:150 (ChannelName null check), MainPage.Home.cs:155-156 (artistName.ToLowerInvariant() before Title assignment), MainPage.Home.cs:170-177 (Title = artistName), MainPage.Home.cs:194 (cacheKey uses Title.ToLowerInvariant())"
+  },
+  {
+    "bugId": "BUG-8",
+    "response": "ACCEPT",
+    "analysisSummary": "IsNewerRelease incorrectly treats any suffix difference as 'newer' when version numbers are equal. When cmp == 0 (line 80), it returns !string.Equals(curSuffix, relSuffix). So currentVersion=\"2.4.0-hf2\" vs releaseTag=\"2.4.0-hf1\" returns true (offering a downgrade from hf2 to hf1), and currentVersion=\"2.4.0-hf\" vs releaseTag=\"2.4.0\" returns true (offering an 'update' to the older base release). Suffix comparison should consider hotfix ordering, not just inequality.",
+    "counterEvidence": "AppUpdateRules.cs:78-84"
+  },
+  {
+    "bugId": "BUG-9",
+    "response": "DISPROVE",
+    "analysisSummary": "The claimed CS0019 compile error does not exist. Line 138 of BouncyCastleTlsHttpClient.cs actually reads `if (resp.StatusCode == 301 || resp.StatusCode == 302 || resp.StatusCode == 303)` — the `resp.StatusCode ==` is present before `303`. The code compiles correctly and the redirect downgrade logic (method=GET, body=null) is properly applied only to 301/302/303, not all 3xx redirects. The finding's claimed code (`|| 303` without `resp.StatusCode ==`) does not match the actual file.",
+    "counterEvidence": "BouncyCastleTlsHttpClient.cs:138-143"
+  },
+  {
+    "bugId": "BUG-10",
+    "response": "ACCEPT",
+    "analysisSummary": "DecompressGzip catches all exceptions and returns the original compressed data unchanged (ProtobufCodec.cs:507-511). When gzip decompression fails, the caller receives raw compressed bytes instead of an error, then attempts to parse them as protobuf in DecodeEnvelope (line 486-489), producing garbage data or an unhandled FormatException downstream. The caller has no way to detect decompression failure.",
+    "counterEvidence": "ProtobufCodec.cs:486-492 (DecodeEnvelope), ProtobufCodec.cs:494-512 (DecompressGzip)"
+  },
+  {
+    "bugId": "BUG-11",
+    "response": "ACCEPT",
+    "analysisSummary": "WriteFloat skips writing the field when Math.Abs(value) < 0.00001f (ProtobufCodec.cs:344). Any non-zero float below this threshold (e.g., volume 0.000005) is silently dropped from the encoded message. On decode, the missing field defaults to 0.0 (ReadFloat has no corresponding minimum threshold at lines 385-387), causing data loss — the receiver decodes silence instead of the intended low volume.",
+    "counterEvidence": "ProtobufCodec.cs:342-348 (WriteFloat), ProtobufCodec.cs:858 (EncodePlaybackAction calls WriteFloat for Volume), ProtobufCodec.cs:385-387 (ReadFloat has no threshold)"
+  },
+  {
+    "bugId": "BUG-12",
+    "response": "ACCEPT",
+    "analysisSummary": "ReadFloat calls stream.Read(buffer, 0, 4) but ignores the return value (ProtobufCodec.cs:435-436). If the stream returns fewer than 4 bytes (truncated MemoryStream from a partially received network message), the buffer contains leftover zeros and BitConverter.ToSingle returns a garbage float value instead of failing. This affects Volume fields in PlaybackAction (line 885) and SyncState (line 913).",
+    "counterEvidence": "ProtobufCodec.cs:432-437 (ReadFloat), ProtobufCodec.cs:885, ProtobufCodec.cs:913"
+  },
+  {
+    "bugId": "BUG-13",
+    "response": "ACCEPT",
+    "analysisSummary": "RememberAsync clears the entire in-memory cache (_cache.Clear()) when _cache.Count >= MaxCacheEntries (400) instead of evicting individual entries (SpotifyCanvasService.cs:1055). Adding one more canvas entry beyond the limit discards all 400 previously cached canvas URLs, forcing re-lookups and re-downloads for every tracked track. The correct behavior would be to remove the oldest entry.",
+    "counterEvidence": "SpotifyCanvasService.cs:1050-1063 (RememberAsync), SpotifyCanvasService.cs:1021-1048 (LoadCacheAsync), SpotifyCanvasService.cs:1065-1083 (SaveCacheAsync)"
+  },
+  {
+    "bugId": "BUG-14",
+    "response": "ACCEPT",
+    "analysisSummary": "DecodePlaybackAction and DecodeSyncState call DecodeTrackInfo(ProtobufStream.ReadBytes(ms)) and add the result directly to p.Queue (a List<TrackInfo>). DecodeTrackInfo returns null when data is null/empty or Id+Title are both empty (ProtobufCodec.cs:939). A null element in the queue list causes a NullReferenceException when downstream code iterates the queue and accesses TrackInfo properties.",
+    "counterEvidence": "ProtobufCodec.cs:883 (DecodePlaybackAction), ProtobufCodec.cs:912 (DecodeSyncState), ProtobufCodec.cs:937-963 (DecodeTrackInfo returns null)"
+  }
+]
