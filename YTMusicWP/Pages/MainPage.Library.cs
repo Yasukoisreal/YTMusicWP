@@ -1550,7 +1550,7 @@ namespace YTMusicWP
                 }
 
                 string safeTitle = GetDownloadBaseName(track);
-                destinationFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(safeTitle + ".m4a", CreationCollisionOption.ReplaceExisting);
+                destinationFile = await ApplicationData.Current.LocalFolder.CreateFileAsync(safeTitle + ".m4a", CreationCollisionOption.GenerateUniqueName);
 
                 BackgroundDownloader downloader = new BackgroundDownloader();
                 DownloadOperation download = downloader.CreateDownload(new Uri(streamUrl), destinationFile);
